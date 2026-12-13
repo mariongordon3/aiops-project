@@ -1,0 +1,644 @@
+[
+  {
+    "id": "INC-001",
+    "title": "Read-heavy traffic causes relational database latency",
+    "service": "orders-api",
+    "component": "Amazon RDS PostgreSQL",
+    "category": "database_performance",
+    "severity": "high",
+    "environment": "production",
+    "cloud": "AWS",
+    "symptoms": [
+      "API p95 latency rose from 220 ms to 2.8 s",
+      "Database CPU stayed above 90%",
+      "Read latency increased during a traffic spike",
+      "Write latency stayed near baseline"
+    ],
+    "root_cause": "A reporting feature introduced unindexed read queries; a marketing event increased read traffic and saturated the primary database.",
+    "resolution": "Added indexes for high-volume queries, cached reference data, and created an RDS read replica for eligible read-only traffic. Writes remained on the primary.",
+    "prevention": "Review query plans, monitor read and write load separately, and test read-heavy workloads.",
+    "metrics": {
+      "db_cpu_peak_pct": 94,
+      "api_p95_peak_ms": 2800,
+      "read_latency_peak_ms": 1450,
+      "write_latency_peak_ms": 180
+    },
+    "tags": [
+      "rds",
+      "postgresql",
+      "read-heavy",
+      "cpu",
+      "latency",
+      "read-replica",
+      "indexing"
+    ],
+    "demo_relevance": "Primary AIOps demo case. Agent should recommend a read replica only after checking that the workload is read-heavy."
+  },
+  {
+    "id": "INC-002",
+    "title": "Database connection pool exhaustion after traffic increase",
+    "service": "checkout-api",
+    "component": "Amazon RDS PostgreSQL",
+    "category": "database_connections",
+    "severity": "high",
+    "environment": "production",
+    "cloud": "AWS",
+    "symptoms": [
+      "Database connection timeouts appeared",
+      "Application pool wait timeouts increased",
+      "Database CPU was moderate",
+      "Open connections approached the configured maximum"
+    ],
+    "root_cause": "Each application task used an oversized connection pool. Autoscaling multiplied total connections beyond the database limit.",
+    "resolution": "Reduced per-task pool size, calculated a connection budget for maximum task count, and introduced RDS Proxy.",
+    "prevention": "Calculate aggregate connection capacity during autoscaling design; alert on connection count and pool wait time.",
+    "metrics": {
+      "db_cpu_peak_pct": 48,
+      "db_connections_peak": 492,
+      "db_connection_limit": 500,
+      "api_error_peak_pct": 17
+    },
+    "tags": [
+      "rds",
+      "connection-pool",
+      "rds-proxy",
+      "autoscaling",
+      "timeouts"
+    ],
+    "demo_relevance": "Counterexample: connection exhaustion can happen without high database CPU."
+  },
+  {
+    "id": "INC-003",
+    "title": "Missing index slows customer order lookup",
+    "service": "customer-portal",
+    "component": "Amazon RDS PostgreSQL",
+    "category": "database_query_performance",
+    "severity": "medium",
+    "environment": "production",
+    "cloud": "AWS",
+    "symptoms": [
+      "Order history took 6 to 9 seconds to load",
+      "Slow query logs showed sequential scans",
+      "Database CPU increased during searches"
+    ],
+    "root_cause": "A new filter queried orders by customer_id and created_at, but no composite index supported that access pattern.",
+    "resolution": "Reviewed the query plan and added a composite index on customer_id and created_at; page response time fell below one second.",
+    "prevention": "Review query plans and index choices for schema and query changes.",
+    "metrics": {
+      "query_ms_before": 7200,
+      "query_ms_after": 640,
+      "table_rows": 1800000
+    },
+    "tags": [
+      "postgresql",
+      "index",
+      "slow-query",
+      "query-plan",
+      "orders"
+    ],
+    "demo_relevance": "Tests retrieval of a targeted query optimization rather than a capacity increase."
+  },
+  {
+    "id": "INC-004",
+    "title": "Database write bottleneck from oversized batch updates",
+    "service": "inventory-service",
+    "component": "Amazon RDS PostgreSQL",
+    "category": "database_write_performance",
+    "severity": "high",
+    "environment": "production",
+    "cloud": "AWS",
+    "symptoms": [
+      "Inventory updates queued",
+      "Write latency increased sharply",
+      "CPU and storage write latency increased",
+      "Read-only endpoints remained responsive"
+    ],
+    "root_cause": "A scheduled job updated millions of rows in one large transaction, creating lock contention and heavy write I/O.",
+    "resolution": "Changed the job to smaller batches with pauses, moved it to a lower-traffic window, and monitored lock waits.",
+    "prevention": "Avoid very large transactions and test batch jobs with production-like data volumes.",
+    "metrics": {
+      "write_latency_peak_ms": 1900,
+      "lock_waits_peak": 136,
+      "batch_rows": 2400000
+    },
+    "tags": [
+      "rds",
+      "write-heavy",
+      "locks",
+      "batch-job",
+      "storage-iops"
+    ],
+    "demo_relevance": "Important counterexample: a read replica does not fix a write bottleneck."
+  },
+  {
+    "id": "INC-005",
+    "title": "Memory leak causes API tasks to restart",
+    "service": "catalog-api",
+    "component": "ECS Fargate",
+    "category": "application_memory",
+    "severity": "high",
+    "environment": "production",
+    "cloud": "AWS",
+    "symptoms": [
+      "Container memory climbed steadily after deployment",
+      "Tasks stopped at the memory limit",
+      "Users saw intermittent 5xx responses during task replacement"
+    ],
+    "root_cause": "A new in-memory cache retained request-specific objects and did not evict expired entries.",
+    "resolution": "Fixed cache eviction, bounded cache size, and deployed a patched task definition.",
+    "prevention": "Track memory growth, load-test cache behavior, and monitor task restarts.",
+    "metrics": {
+      "memory_peak_pct": 99,
+      "task_restarts_30m": 14,
+      "http_5xx_peak_pct": 8
+    },
+    "tags": [
+      "ecs",
+      "fargate",
+      "memory-leak",
+      "container-restart",
+      "cache"
+    ],
+    "demo_relevance": "Tests retrieval of application-level causes instead of database fixes."
+  },
+  {
+    "id": "INC-006",
+    "title": "CPU saturation after inefficient application release",
+    "service": "pricing-api",
+    "component": "ECS Fargate",
+    "category": "application_cpu",
+    "severity": "high",
+    "environment": "production",
+    "cloud": "AWS",
+    "symptoms": [
+      "Application CPU exceeded 95%",
+      "Latency increased across endpoints",
+      "Database CPU and latency stayed normal",
+      "Scaling out did not fully resolve latency"
+    ],
+    "root_cause": "A release replaced an efficient lookup with repeated nested scans over a large in-memory collection.",
+    "resolution": "Reverted the release, optimized lookup using a hash map, and added a performance regression test.",
+    "prevention": "Profile hot request paths and compare CPU per request between releases.",
+    "metrics": {
+      "app_cpu_peak_pct": 98,
+      "db_cpu_pct": 31,
+      "api_p95_peak_ms": 2400
+    },
+    "tags": [
+      "ecs",
+      "cpu",
+      "regression",
+      "application-code",
+      "rollback"
+    ],
+    "demo_relevance": "Tests whether the agent correlates anomaly onset with a release."
+  },
+  {
+    "id": "INC-007",
+    "title": "S3 upload failures caused by incorrect IAM permissions",
+    "service": "document-service",
+    "component": "Amazon S3 and IAM",
+    "category": "permissions",
+    "severity": "medium",
+    "environment": "production",
+    "cloud": "AWS",
+    "symptoms": [
+      "Document uploads returned AccessDenied",
+      "Downloads of existing documents worked",
+      "Logs showed PutObject authorization failures"
+    ],
+    "root_cause": "The replacement task role allowed GetObject but omitted PutObject for the required bucket prefix.",
+    "resolution": "Granted narrowly scoped PutObject access to the task role and verified a test upload.",
+    "prevention": "Add permission tests to deployment validation and review task-role changes.",
+    "metrics": {
+      "upload_failure_pct": 100,
+      "download_failure_pct": 0
+    },
+    "tags": [
+      "s3",
+      "iam",
+      "access-denied",
+      "task-role",
+      "deployment"
+    ],
+    "demo_relevance": "Permissions-related case; remediation should preserve least privilege."
+  },
+  {
+    "id": "INC-008",
+    "title": "Application cannot connect to database after subnet change",
+    "service": "orders-api",
+    "component": "Amazon VPC security groups",
+    "category": "network_connectivity",
+    "severity": "high",
+    "environment": "production",
+    "cloud": "AWS",
+    "symptoms": [
+      "New tasks timed out connecting to RDS",
+      "Existing tasks in the original subnet worked",
+      "Logs showed timeouts rather than authentication errors"
+    ],
+    "root_cause": "The service moved to new private subnets, but the database security group still referenced the old application security group.",
+    "resolution": "Updated the database security group to allow the application security group on the database port and tested connectivity.",
+    "prevention": "Validate network paths after infrastructure changes and manage security-group dependencies as code.",
+    "metrics": {
+      "connection_timeouts_15m": 830,
+      "db_cpu_pct": 22,
+      "auth_failures": 0
+    },
+    "tags": [
+      "vpc",
+      "security-group",
+      "network",
+      "rds",
+      "timeout"
+    ],
+    "demo_relevance": "Distinguishes network timeouts from database capacity or credential problems."
+  },
+  {
+    "id": "INC-009",
+    "title": "Cache outage increases database read load",
+    "service": "product-api",
+    "component": "Amazon ElastiCache Redis",
+    "category": "cache_failure",
+    "severity": "high",
+    "environment": "production",
+    "cloud": "AWS",
+    "symptoms": [
+      "Cache hit rate fell from 92% to 4%",
+      "Database read rate more than tripled",
+      "API p95 latency increased",
+      "Database CPU rose during cache disruption"
+    ],
+    "root_cause": "A cache parameter change caused Redis failovers and connection resets. The application treated cache errors as misses and sent requests to the database.",
+    "resolution": "Rolled back the parameter change, stabilized Redis, and added request coalescing and a short-lived fallback cache.",
+    "prevention": "Monitor cache availability and hit rate, test failover, and protect against cache stampedes.",
+    "metrics": {
+      "cache_hit_before_pct": 92,
+      "cache_hit_during_pct": 4,
+      "db_read_rate_multiplier": 3.4,
+      "api_p95_peak_ms": 2100
+    },
+    "tags": [
+      "redis",
+      "elasticache",
+      "cache-miss",
+      "database-load",
+      "failover"
+    ],
+    "demo_relevance": "Competing explanation for high database reads; check cache metrics before recommending a replica."
+  },
+  {
+    "id": "INC-010",
+    "title": "Message backlog grows because consumers process events too slowly",
+    "service": "notification-worker",
+    "component": "Amazon SQS and ECS worker",
+    "category": "queue_backlog",
+    "severity": "medium",
+    "environment": "production",
+    "cloud": "AWS",
+    "symptoms": [
+      "SQS queue depth rose continuously",
+      "Oldest message age exceeded objective",
+      "Producer rate stayed steady",
+      "Worker processing duration increased"
+    ],
+    "root_cause": "A downstream email provider slowed down. Workers processed synchronously and held worker slots while waiting.",
+    "resolution": "Added bounded concurrency, retry backoff, and a dead-letter queue for repeated failures.",
+    "prevention": "Monitor queue age as well as depth, set provider timeouts, and test dependency degradation.",
+    "metrics": {
+      "queue_depth_peak": 42000,
+      "oldest_message_age_sec": 1860,
+      "worker_cpu_pct": 54
+    },
+    "tags": [
+      "sqs",
+      "queue-depth",
+      "message-age",
+      "worker",
+      "backpressure",
+      "dlq"
+    ],
+    "demo_relevance": "Supports retrieval using queue depth and message age symptoms."
+  },
+  {
+    "id": "INC-011",
+    "title": "Deployment introduces incompatible database schema",
+    "service": "billing-api",
+    "component": "CodePipeline and RDS schema",
+    "category": "deployment_regression",
+    "severity": "high",
+    "environment": "production",
+    "cloud": "AWS",
+    "symptoms": [
+      "New tasks returned database column errors",
+      "Old tasks continued to work",
+      "Errors began immediately after deployment"
+    ],
+    "root_cause": "The release expected a renamed column, but the migration removed the old column before all application tasks were updated.",
+    "resolution": "Rolled back the application, restored a compatible schema, and adopted an expand-and-contract migration.",
+    "prevention": "Use backward-compatible schema migrations and staged deployment sequencing.",
+    "metrics": {
+      "http_5xx_peak_pct": 23,
+      "predeploy_error_pct": 0.2,
+      "task_revision": "billing-api:42"
+    },
+    "tags": [
+      "codepipeline",
+      "deployment",
+      "schema-migration",
+      "rollback",
+      "compatibility"
+    ],
+    "demo_relevance": "Tests correlation of anomaly timing with deployment and selecting rollback over scaling."
+  },
+  {
+    "id": "INC-012",
+    "title": "High application latency caused by external payment provider",
+    "service": "checkout-api",
+    "component": "External payment gateway",
+    "category": "external_dependency",
+    "severity": "high",
+    "environment": "production",
+    "cloud": "AWS",
+    "symptoms": [
+      "Checkout p95 latency increased",
+      "Provider response time increased simultaneously",
+      "Database and application CPU stayed normal",
+      "Retries increased outbound traffic"
+    ],
+    "root_cause": "The payment provider slowed down. The application used a long timeout and retried too aggressively.",
+    "resolution": "Reduced timeout, implemented exponential backoff with jitter, and added a circuit breaker.",
+    "prevention": "Track dependency latency separately, cap retries, and test provider degradation.",
+    "metrics": {
+      "provider_p95_ms": 6200,
+      "db_p95_ms": 24,
+      "app_cpu_pct": 39,
+      "retry_multiplier": 4.1
+    },
+    "tags": [
+      "third-party",
+      "payment",
+      "timeout",
+      "retry",
+      "circuit-breaker"
+    ],
+    "demo_relevance": "Checks whether retrieval avoids blaming the database when its metrics are healthy."
+  },
+  {
+    "id": "INC-013",
+    "title": "Disk storage pressure causes database write errors",
+    "service": "inventory-service",
+    "component": "Amazon RDS PostgreSQL storage",
+    "category": "storage_capacity",
+    "severity": "high",
+    "environment": "production",
+    "cloud": "AWS",
+    "symptoms": [
+      "Free storage declined rapidly",
+      "Database writes began failing",
+      "Read queries initially continued",
+      "Storage alarm fired before application errors"
+    ],
+    "root_cause": "An audit process retained large temporary tables and automated cleanup had stopped.",
+    "resolution": "Removed expired staging data, restored cleanup, and increased allocated storage after reviewing growth.",
+    "prevention": "Monitor free storage and growth rate, set early warning thresholds, and validate cleanup jobs.",
+    "metrics": {
+      "free_storage_gb_before": 38,
+      "free_storage_gb_at_alert": 2.1,
+      "write_error_peak_pct": 12
+    },
+    "tags": [
+      "rds",
+      "storage",
+      "free-storage",
+      "cleanup",
+      "write-errors"
+    ],
+    "demo_relevance": "Distinguishes storage exhaustion from CPU saturation."
+  },
+  {
+    "id": "INC-014",
+    "title": "Authentication failures after secrets rotation",
+    "service": "user-api",
+    "component": "AWS Secrets Manager and application configuration",
+    "category": "authentication_configuration",
+    "severity": "medium",
+    "environment": "production",
+    "cloud": "AWS",
+    "symptoms": [
+      "Database authentication failures began after secret rotation",
+      "Network connectivity succeeded",
+      "Tasks continued using previous secret",
+      "New and old tasks behaved differently"
+    ],
+    "root_cause": "The application cached database credentials indefinitely and did not refresh its connection pool after rotation.",
+    "resolution": "Added secret refresh handling, recreated connections when credentials changed, and tested staged rotation.",
+    "prevention": "Design for credential rotation and alert on authentication failures after secret updates.",
+    "metrics": {
+      "auth_failures_10m": 310,
+      "network_timeouts_10m": 0,
+      "rotation_age_min": 12
+    },
+    "tags": [
+      "secrets-manager",
+      "credentials",
+      "rotation",
+      "authentication",
+      "connection-pool"
+    ],
+    "demo_relevance": "Distinguishes authentication failure from network connectivity failure."
+  },
+  {
+    "id": "INC-015",
+    "title": "Autoscaling reaches maximum capacity during traffic surge",
+    "service": "web-frontend",
+    "component": "ECS service autoscaling",
+    "category": "autoscaling_capacity",
+    "severity": "high",
+    "environment": "production",
+    "cloud": "AWS",
+    "symptoms": [
+      "Request count increased sharply",
+      "Desired task count reached configured maximum",
+      "CPU stayed elevated",
+      "Queue time and p95 latency continued to rise"
+    ],
+    "root_cause": "The autoscaling maximum was too low for the traffic pattern and cooldown settings delayed scale-out.",
+    "resolution": "Raised maximum task count after capacity testing, adjusted cooldowns, and added load shedding for extreme surges.",
+    "prevention": "Load-test scaling policies and alert when desired count reaches maximum.",
+    "metrics": {
+      "task_count_max": 12,
+      "desired_task_count": 12,
+      "app_cpu_pct": 93,
+      "api_p95_ms": 3200
+    },
+    "tags": [
+      "ecs",
+      "autoscaling",
+      "capacity",
+      "traffic-spike",
+      "cpu"
+    ],
+    "demo_relevance": "Supports the course autoscaling scenario and infrastructure-capacity recommendations."
+  },
+  {
+    "id": "INC-016",
+    "title": "CloudWatch alarm repeatedly triggers during normal traffic peaks",
+    "service": "inventory-service",
+    "component": "Amazon CloudWatch",
+    "category": "monitoring_configuration",
+    "severity": "low",
+    "environment": "production",
+    "cloud": "AWS",
+    "symptoms": [
+      "Alarm entered ALARM during normal daily peaks",
+      "No corresponding increase in errors or latency",
+      "Metric returned to baseline without intervention"
+    ],
+    "root_cause": "The alarm used a short observation window and ignored normal daily traffic variation.",
+    "resolution": "Reviewed historical distributions, adjusted evaluation periods and threshold, and added a separate warning alarm.",
+    "prevention": "Tune alarms against baseline behavior and measure signal quality and detection delay.",
+    "metrics": {
+      "alarm_threshold_cpu_pct": 65,
+      "normal_peak_cpu_pct": 71,
+      "http_5xx_pct": 0.1
+    },
+    "tags": [
+      "cloudwatch",
+      "alarm",
+      "false-positive",
+      "threshold",
+      "monitoring"
+    ],
+    "demo_relevance": "Tests alert validation and helps prevent action on false positives."
+  },
+  {
+    "id": "INC-017",
+    "title": "Log ingestion spike hides useful application errors",
+    "service": "platform-observability",
+    "component": "Amazon CloudWatch Logs",
+    "category": "logging_volume",
+    "severity": "medium",
+    "environment": "production",
+    "cloud": "AWS",
+    "symptoms": [
+      "Log ingestion volume increased sharply after release",
+      "Observability costs rose",
+      "Repeated debug messages overwhelmed error signals",
+      "Request volume did not materially change"
+    ],
+    "root_cause": "A debug statement inside a high-frequency request loop emitted large payloads on every request.",
+    "resolution": "Removed verbose logging, reduced payload size, and configured appropriate retention and log levels.",
+    "prevention": "Review logging changes and monitor ingestion volume by service and log group.",
+    "metrics": {
+      "log_gb_day_before": 3.2,
+      "log_gb_day_during": 41.7,
+      "request_volume_change_pct": 2
+    },
+    "tags": [
+      "cloudwatch-logs",
+      "logging",
+      "cost",
+      "debug",
+      "observability"
+    ],
+    "demo_relevance": "Adds an observability and cost-focused retrieval case."
+  },
+  {
+    "id": "INC-018",
+    "title": "Object downloads fail after bucket encryption change",
+    "service": "document-service",
+    "component": "Amazon S3 and AWS KMS",
+    "category": "encryption_configuration",
+    "severity": "high",
+    "environment": "production",
+    "cloud": "AWS",
+    "symptoms": [
+      "Downloads of new documents failed",
+      "Older documents remained accessible",
+      "Logs showed KMS AccessDenied",
+      "S3 requests reached the bucket"
+    ],
+    "root_cause": "The bucket began using a customer-managed KMS key, but the application role lacked decrypt permission.",
+    "resolution": "Granted narrowly scoped KMS decrypt permission to the task role and validated access to test objects.",
+    "prevention": "Validate KMS key policies and IAM roles during encryption changes; test upload and download paths.",
+    "metrics": {
+      "new_object_download_failure_pct": 100,
+      "old_object_download_failure_pct": 0,
+      "kms_denied_count": 145
+    },
+    "tags": [
+      "s3",
+      "kms",
+      "encryption",
+      "iam",
+      "access-denied"
+    ],
+    "demo_relevance": "Second permissions case with a different root cause from missing PutObject access."
+  },
+  {
+    "id": "INC-019",
+    "title": "Read replica lag causes stale order status",
+    "service": "customer-portal",
+    "component": "Amazon RDS PostgreSQL read replica",
+    "category": "replication_lag",
+    "severity": "medium",
+    "environment": "production",
+    "cloud": "AWS",
+    "symptoms": [
+      "Customers saw old order status immediately after updates",
+      "Primary database had the correct value",
+      "Replica lag increased during write burst",
+      "Reads from primary returned current data"
+    ],
+    "root_cause": "The application sent read-after-write requests to an asynchronously replicated replica before changes had arrived.",
+    "resolution": "Routed read-after-write requests to primary for a consistency window and retained replica routing for other read-only queries.",
+    "prevention": "Document consistency requirements and monitor replication lag before routing reads to replicas.",
+    "metrics": {
+      "replica_lag_sec_peak": 18,
+      "write_rate_multiplier": 2.7,
+      "stale_read_reports": 36
+    },
+    "tags": [
+      "rds",
+      "read-replica",
+      "replication-lag",
+      "consistency",
+      "stale-read"
+    ],
+    "demo_relevance": "Captures a read-replica trade-off and prevents treating replicas as a universal fix."
+  },
+  {
+    "id": "INC-020",
+    "title": "Large file processing causes synchronous request timeouts",
+    "service": "document-service",
+    "component": "ECS Fargate and Amazon S3",
+    "category": "request_processing",
+    "severity": "medium",
+    "environment": "production",
+    "cloud": "AWS",
+    "symptoms": [
+      "Large uploads timed out",
+      "Application CPU increased during uploads",
+      "S3 storage latency stayed normal",
+      "Small uploads continued to succeed"
+    ],
+    "root_cause": "The API parsed and scanned large files synchronously, keeping requests open longer than the timeout.",
+    "resolution": "Moved processing to an asynchronous SQS-backed worker and returned a job identifier after upload.",
+    "prevention": "Move long-running work out of synchronous request paths and define file-size limits and timeouts.",
+    "metrics": {
+      "large_file_mb": 180,
+      "api_timeout_sec": 30,
+      "processing_duration_sec": 94,
+      "small_file_success_pct": 99.8
+    },
+    "tags": [
+      "s3",
+      "sqs",
+      "async-processing",
+      "timeout",
+      "large-file"
+    ],
+    "demo_relevance": "Supports retrieval of asynchronous-processing design patterns."
+  }
+]

@@ -1,0 +1,24 @@
+{
+  "name": "aiops-project",
+  "version": "0.1.0",
+  "scripts": {
+    "build": "tsc --noEmit",
+    "test": "jest",
+    "export-incidents": "tsx scripts/export-incidents.ts",
+    "ingest": "tsx scripts/ingest.ts",
+    "kb-eval": "tsx scripts/kb-eval.ts"
+  },
+  "devDependencies": {
+    "@swc/core": "^1.15.0",
+    "@swc/jest": "^0.2.39",
+    "@types/jest": "^30",
+    "@types/node": "^24.10.1",
+    "jest": "^30",
+    "tsx": "^4.23.0",
+    "typescript": "~7.0.2"
+  },
+  "dependencies": {
+    "@aws-sdk/client-bedrock-agent": "^3.1189.0",
+    "@aws-sdk/client-bedrock-agent-runtime": "^3"
+  }
+}

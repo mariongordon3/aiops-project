@@ -1,0 +1,34 @@
+[
+  { "id": "Q01", "type": "paraphrase", "query": "Our API got really slow during a marketing promotion and the database CPU is pegged near 100%, but writes look fine", "expected": ["INC-001"] },
+  { "id": "Q02", "type": "paraphrase", "query": "Autoscaling added more containers and now the database is rejecting connections with too many clients", "expected": ["INC-002"] },
+  { "id": "Q03", "type": "paraphrase", "query": "Customer order history page takes ages to load and the slow query log shows full table scans", "expected": ["INC-003"] },
+  { "id": "Q04", "type": "paraphrase", "query": "A nightly job updating millions of rows is locking tables and everything else is stuck waiting", "expected": ["INC-004"] },
+  { "id": "Q05", "type": "paraphrase", "query": "Pods keep getting OOM killed a few hours after each deploy, memory graph is a steady upward line", "expected": ["INC-005"] },
+  { "id": "Q06", "type": "paraphrase", "query": "After the latest release every endpoint is slow and CPU is maxed out, no traffic change", "expected": ["INC-006"] },
+  { "id": "Q07", "type": "paraphrase", "query": "Users can view files but new uploads fail with 403 Access Denied after we swapped the task role", "expected": ["INC-007"] },
+  { "id": "Q08", "type": "paraphrase", "query": "After moving to new subnets, new instances cannot reach the database but old ones still can", "expected": ["INC-008"] },
+  { "id": "Q09", "type": "paraphrase", "query": "Redis went down and the cache hit rate collapsed, now the primary database is getting hammered with reads", "expected": ["INC-009"] },
+  { "id": "Q10", "type": "paraphrase", "query": "Emails are going out hours late, the queue keeps growing because third-party provider is slow", "expected": ["INC-010"] },
+  { "id": "Q11", "type": "paraphrase", "query": "Deploy failed with unknown column errors, the migration dropped a column that old code still used", "expected": ["INC-011"] },
+  { "id": "Q12", "type": "paraphrase", "query": "Checkout is slow and we're retrying aggressively against a third-party payments vendor having issues", "expected": ["INC-012"] },
+  { "id": "Q13", "type": "paraphrase", "query": "Database ran out of disk space and inserts started erroring; temp tables from an audit job were never cleaned", "expected": ["INC-013"] },
+  { "id": "Q14", "type": "paraphrase", "query": "Login to the database suddenly fails after credentials were rotated, though the network is fine", "expected": ["INC-014"] },
+  { "id": "Q15", "type": "paraphrase", "query": "Traffic surge and the service hit its max task count, requests are failing while scale-out was capped", "expected": ["INC-015"] },
+  { "id": "Q16", "type": "paraphrase", "query": "Pager keeps firing every afternoon but users report no problems and error rates are flat", "expected": ["INC-016"] },
+  { "id": "Q17", "type": "paraphrase", "query": "Logging bill jumped and real errors are buried in noise after someone left debug output in a hot loop", "expected": ["INC-017"] },
+  { "id": "Q18", "type": "paraphrase", "query": "We turned on a customer-managed encryption key and now newly stored objects can't be read, old ones are fine", "expected": ["INC-018"] },
+  { "id": "Q19", "type": "paraphrase", "query": "Users update their order then see the old status for a few seconds; the main database has the right value", "expected": ["INC-019"] },
+  { "id": "Q20", "type": "paraphrase", "query": "Uploading big files times out because the server scans them inline before responding", "expected": ["INC-020"] },
+
+  { "id": "Q21", "type": "vague", "query": "database is slow", "expected": ["INC-001", "INC-003", "INC-004"], "note": "Underspecified; any DB-performance incident is acceptable. Tests graceful behavior on short queries." },
+  { "id": "Q22", "type": "vague", "query": "connection timeouts to the database", "expected": ["INC-002", "INC-008"], "note": "Two genuinely different root causes (pool exhaustion vs network/security group)." },
+  { "id": "Q23", "type": "confusable", "query": "AccessDenied errors on the document bucket", "expected": ["INC-007", "INC-018"], "note": "Both are document-service permission failures; differ on S3 PutObject vs KMS decrypt." },
+  { "id": "Q24", "type": "confusable", "query": "reads hitting the primary database are overwhelming it", "expected": ["INC-001", "INC-009"], "note": "Read load from missing replica vs cache loss." },
+  { "id": "Q25", "type": "no-keyword-overlap", "query": "service keeps getting killed for using too much RAM", "expected": ["INC-005"], "note": "Avoids words 'memory', 'leak', 'restart'." },
+
+  { "id": "Q26", "type": "filtered", "query": "latency problems", "filters": { "service": "document-service" }, "expected": ["INC-020"], "note": "All results must have service=document-service." },
+  { "id": "Q27", "type": "filtered", "query": "database errors", "filters": { "severity": "low" }, "expected": ["INC-016"], "note": "Only one low-severity incident exists; it must be the only result." },
+  { "id": "Q28", "type": "filtered", "query": "access problems with storage", "filters": { "service": "document-service", "severity": "high" }, "expected": ["INC-018"], "note": "Combined $and filter; INC-007 is medium and must be excluded." },
+
+  { "id": "Q29", "type": "negative", "query": "the office coffee machine is broken and the printer is jammed", "expected": [], "note": "Off-topic. Nothing relevant; record the best distance as a baseline for a relevance threshold." }
+]
