@@ -1,0 +1,19 @@
+version: 0.2
+
+env:
+  shell: bash
+
+# Builds app/ into a container image and pushes it to ECR.
+# ECR_REPO_URL is set on the CodeBuild project by Terraform (infra/codebuild.tf).
+phases:
+  pre_build:
+    commands:
+      - aws ecr get-login-password --region "$AWS_REGION" | docker login --username AWS --password-stdin "${ECR_REPO_URL%%/*}"
+      - TAG="$(echo "$CODEBUILD_RESOLVED_SOURCE_VERSION" | cut -c1-8)"
+  build:
+    commands:
+      - docker build -t "$ECR_REPO_URL:latest" -t "$ECR_REPO_URL:$TAG" app
+  post_build:
+    commands:
+      - docker push "$ECR_REPO_URL:latest"
+      - docker push "$ECR_REPO_URL:$TAG"

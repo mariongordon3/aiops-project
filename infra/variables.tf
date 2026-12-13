@@ -47,3 +47,9 @@ variable "app_desired_count" {
   type        = number
   default     = 2
 }
+
+variable "github_repo_url" {
+  description = "Public GitHub repo that CodeBuild clones to build the app image"
+  type        = string
+  default     = "https://github.com/mariongordon3/aiops-project.git"
+}
