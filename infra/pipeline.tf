@@ -82,6 +82,26 @@ data "aws_iam_policy_document" "review_access" {
   }
 }
 
+# CODEBUILD_CLONE_REF makes CodeBuild itself clone through the connection.
+data "aws_iam_policy_document" "connection_pull" {
+  statement {
+    actions   = ["codeconnections:GetConnectionToken", "codeconnections:GetConnection", "codeconnections:UseConnection", "codestar-connections:GetConnectionToken", "codestar-connections:GetConnection", "codestar-connections:UseConnection"]
+    resources = [aws_codeconnections_connection.github.arn]
+  }
+}
+
+resource "aws_iam_role_policy" "review_connection" {
+  name   = "github-connection"
+  role   = aws_iam_role.review.id
+  policy = data.aws_iam_policy_document.connection_pull.json
+}
+
+resource "aws_iam_role_policy" "codebuild_connection" {
+  name   = "github-connection"
+  role   = aws_iam_role.codebuild.id
+  policy = data.aws_iam_policy_document.connection_pull.json
+}
+
 resource "aws_iam_role" "review" {
   name               = "aiops-codebuild-review"
   assume_role_policy = data.aws_iam_policy_document.codebuild_trust.json

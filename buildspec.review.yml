@@ -10,10 +10,10 @@ phases:
     runtime-versions:
       nodejs: 22
     commands:
-      - cd agent && npm ci --no-audit --no-fund
+      - (cd agent && npm ci --no-audit --no-fund)
   build:
     commands:
-      - cd agent && npx tsx src/review/review.ts --repo .. --out ../review.json --report ../review.txt
+      - (cd agent && npx tsx src/review/review.ts --repo .. --out ../review.json --report ../review.txt)
   post_build:
     commands:
       - |
