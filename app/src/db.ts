@@ -1,6 +1,6 @@
 import { Pool } from "pg";
 import { config } from "./config.js";
-// test comment to trigger codepipline
+
 function makePool(host: string): Pool {
   return new Pool({
     host,
