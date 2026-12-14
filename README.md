@@ -95,3 +95,12 @@ after and email the verdict (improved / partial / not improved / inconclusive).
 primary, then delete the remediation replica (only if it carries the `aiops-remediation` tag), stop any workflow still waiting
 for approval, and check that no alarm is firing and `/config` reports `readReplicaInUse: false`.
 Run it after every demo run and before a full `terraform destroy`.
+
+## Phase 7: the dashboard
+`infra/dashboard.tf` creates the CloudWatch dashboard `aiops-demo` (URL in `terraform output dashboard_url`): alarm
+states, primary and replica CPU, API p95, request rate, app-tier CPU, write latency and connections. Replica lines appear
+only while the replica exists.
+
+First real run (2026-12-14, 06:54-07:17 UTC): the primary sat at about 99% CPU until the replica took over reads at 07:11
+(primary about 4%, replica about 99%), while API p95 stayed at about 3.5 s: the primary was relieved, reads were not faster.
+See `docs/images/`.
