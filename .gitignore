@@ -14,3 +14,4 @@ infra/tfplan
 # app
 app/node_modules
 app/dist
+agent/node_modules

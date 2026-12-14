@@ -1,0 +1,21 @@
+{
+  "name": "aiops-agent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@aws-sdk/client-bedrock-agent-runtime": "^3.1189.0",
+    "@aws-sdk/client-cloudwatch": "^3.1189.0",
+    "@strands-agents/sdk": "^1.28.0",
+    "bedrock-agentcore": "^0.6.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.16",
+    "typescript": "~5.9"
+  }
+}
