@@ -4,6 +4,7 @@
   "scripts": {
     "build": "tsc --noEmit",
     "test": "jest",
+    "loadtest": "tsx loadtest/load.ts",
     "export-incidents": "tsx scripts/export-incidents.ts",
     "ingest": "tsx scripts/ingest.ts",
     "kb-eval": "tsx scripts/kb-eval.ts"
