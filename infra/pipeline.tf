@@ -281,7 +281,7 @@ resource "aws_codepipeline" "app" {
         FullRepositoryId     = var.github_repo_id
         BranchName           = "main"
         OutputArtifactFormat = "CODEBUILD_CLONE_REF" # full git clone so the reviewer can diff
-        DetectChanges        = "false"               # pushes are handled by the V2 trigger below
+        DetectChanges        = "true"                # needed for the V2 push trigger below to register
       }
     }
   }
