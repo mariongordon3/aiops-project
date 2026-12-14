@@ -2,6 +2,7 @@ import { Agent, BedrockModel, BeforeToolCallEvent } from "@strands-agents/sdk";
 import { createToolLimiter } from "./limits.js";
 import { ProposalSchema, unverifiedCitations, type Proposal } from "./proposal.js";
 import { createTools, type RunContext, type ToolConfig } from "./tools.js";
+import type { Tool } from "@strands-agents/sdk";
 
 export interface AlarmEvent {
   alarmName: string;
@@ -16,6 +17,9 @@ export interface InvestigationOptions {
   modelId: string;
   maxToolCalls?: number; // default 8
   timeoutMs?: number;    // default 120 s
+  // Lets the scoring harness replace the tools with scenario data. Receives the run context so a
+  // real search_incidents can still record which incident IDs were retrieved.
+  makeTools?: (ctx: RunContext) => Tool[];
 }
 
 export interface InvestigationResult {
@@ -49,7 +53,7 @@ export async function investigate(event: AlarmEvent, cfg: ToolConfig, opts: Inve
   const agent = new Agent({
     model: new BedrockModel({ region: cfg.region, modelId: opts.modelId, maxTokens: 3000, temperature: 0 }),
     systemPrompt: SYSTEM,
-    tools: createTools(cfg, ctx),
+    tools: opts.makeTools ? opts.makeTools(ctx) : createTools(cfg, ctx),
     structuredOutputSchema: ProposalSchema,
     printer: false,
   });

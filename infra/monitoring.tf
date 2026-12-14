@@ -121,10 +121,33 @@ data "aws_iam_policy_document" "alarm_router_logs" {
   }
 }
 
+data "aws_iam_policy_document" "alarm_router_invoke_agent" {
+  statement {
+    actions = ["bedrock-agentcore:InvokeAgentRuntime"]
+    resources = [
+      aws_bedrockagentcore_agent_runtime.investigator.agent_runtime_arn,
+      "${aws_bedrockagentcore_agent_runtime.investigator.agent_runtime_arn}/runtime-endpoint/*",
+    ]
+  }
+}
+
 resource "aws_iam_role_policy" "alarm_router" {
   name   = "logs"
   role   = aws_iam_role.alarm_router.id
   policy = data.aws_iam_policy_document.alarm_router_logs.json
+}
+
+resource "aws_iam_role_policy" "alarm_router_invoke_agent" {
+  name   = "invoke-agent"
+  role   = aws_iam_role.alarm_router.id
+  policy = data.aws_iam_policy_document.alarm_router_invoke_agent.json
+}
+
+# EventBridge invokes the Lambda asynchronously. An investigation is slow and costs model tokens,
+# so do not retry automatically: a failure is logged and a human can re-run it.
+resource "aws_lambda_function_event_invoke_config" "alarm_router" {
+  function_name          = aws_lambda_function.alarm_router.function_name
+  maximum_retry_attempts = 0
 }
 
 resource "aws_lambda_function" "alarm_router" {
@@ -134,9 +157,15 @@ resource "aws_lambda_function" "alarm_router" {
   handler          = "index.handler"
   filename         = data.archive_file.alarm_router.output_path
   source_code_hash = data.archive_file.alarm_router.output_base64sha256
-  timeout          = 30
+  timeout          = 180 # waits for the agent investigation (about 25 s, hard limit 120 s)
 
-  depends_on = [aws_cloudwatch_log_group.alarm_router, aws_iam_role_policy.alarm_router]
+  environment {
+    variables = {
+      AGENT_RUNTIME_ARN = aws_bedrockagentcore_agent_runtime.investigator.agent_runtime_arn
+    }
+  }
+
+  depends_on = [aws_cloudwatch_log_group.alarm_router, aws_iam_role_policy.alarm_router, aws_iam_role_policy.alarm_router_invoke_agent]
 }
 
 ############################################

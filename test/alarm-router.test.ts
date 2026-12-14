@@ -20,3 +20,17 @@ describe('alarm-router summarize', () => {
     expect(s.reason).toBe('');
   });
 });
+
+import { agentPayload } from '../lambda/alarm-router';
+
+describe('agentPayload', () => {
+  const base = { alarmName: 'a', state: 'ALARM', previousState: 'OK', reason: 'r', description: 'd', region: 'us-east-1' };
+  test('normalizes the CloudWatch timestamp to ISO-8601 and drops fields the agent does not accept', () => {
+    const p = agentPayload({ ...base, time: '2026-12-14T02:04:49.336+0000' });
+    expect(p.time).toBe('2026-12-14T02:04:49.336Z');
+    expect(p).not.toHaveProperty('region');
+  });
+  test('keeps an unparseable time as given instead of throwing', () => {
+    expect(agentPayload({ ...base, time: 'not a time' }).time).toBe('not a time');
+  });
+});

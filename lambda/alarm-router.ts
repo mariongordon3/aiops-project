@@ -1,6 +1,9 @@
 // Target of the EventBridge rule for CloudWatch alarm state changes.
-// Phase 4: logs a normalized summary of the alarm. Phase 5 replaces the log with a
-// call that starts the AIOps agent investigation.
+// Summarizes the alarm and, when AGENT_RUNTIME_ARN is set, asks the AIOps agent (AgentCore Runtime)
+// to investigate it, then logs the structured proposal. Phase 6 will hand the proposal to the
+// human-approval workflow instead of only logging it.
+import { BedrockAgentCoreClient, InvokeAgentRuntimeCommand } from "@aws-sdk/client-bedrock-agentcore";
+import { randomUUID } from "crypto";
 
 export interface AlarmStateChangeEvent {
   id?: string;
@@ -37,9 +40,53 @@ export function summarize(event: AlarmStateChangeEvent): AlarmSummary {
   };
 }
 
+// The agent's request schema (agent/src/app.ts): `region` is not part of it, so leave it out.
+// The alarm timestamp looks like 2026-12-14T02:04:49.336+0000; normalize it to ISO-8601 with a Z.
+export function agentPayload(s: AlarmSummary) {
+  const time = new Date(s.time.replace(/([+-]\d{2})(\d{2})$/, "$1:$2"));
+  return {
+    alarmName: s.alarmName,
+    state: s.state,
+    previousState: s.previousState,
+    reason: s.reason,
+    description: s.description,
+    time: isNaN(time.getTime()) ? s.time : time.toISOString(),
+  };
+}
+
 export const handler = async (event: AlarmStateChangeEvent) => {
   const summary = summarize(event);
   // One JSON line per alarm so it is easy to query in CloudWatch Logs Insights.
   console.log(JSON.stringify({ msg: "alarm received", ...summary }));
-  return summary;
+
+  const arn = process.env.AGENT_RUNTIME_ARN;
+  if (!arn) return summary;
+
+  const started = Date.now();
+  try {
+    const client = new BedrockAgentCoreClient({});
+    const res = await client.send(new InvokeAgentRuntimeCommand({
+      agentRuntimeArn: arn,
+      runtimeSessionId: `investigation-${randomUUID()}`, // the runtime requires at least 33 characters
+      contentType: "application/json",
+      accept: "application/json",
+      payload: new TextEncoder().encode(JSON.stringify(agentPayload(summary))),
+    }));
+    const body = JSON.parse((await res.response?.transformToString()) ?? "{}");
+    const p = body.proposal;
+    console.log(JSON.stringify({
+      msg: "investigation complete",
+      alarmName: summary.alarmName,
+      action: p?.recommendation?.action,
+      confidence: p?.confidence,
+      toolCalls: body.toolCalls,
+      warnings: body.warnings,
+      seconds: Math.round((Date.now() - started) / 100) / 10,
+    }));
+    console.log(JSON.stringify({ msg: "proposal", alarmName: summary.alarmName, proposal: p }));
+    return { ...summary, proposal: p };
+  } catch (e) {
+    console.error(JSON.stringify({ msg: "investigation failed", alarmName: summary.alarmName, error: e instanceof Error ? e.message : String(e) }));
+    throw e;
+  }
 };

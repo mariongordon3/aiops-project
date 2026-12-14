@@ -41,3 +41,24 @@ EventBridge routes that alarm (and the connections alarm) entering ALARM to the 
 Build the Lambda before `terraform apply`: `npm run build:lambda`.
 Test it: `BASE_URL=http://<alb-dns> caffeinate -i -s npm run loadtest -- --clients 30 --seconds 300`.
 The alarms need 2 consecutive minutes over threshold, so the load has to be sustained (don't let the laptop sleep).
+
+## Phase 5: the AIOps agent
+`agent/` is a Strands (TypeScript) agent deployed to **AgentCore Runtime** as a `NODE_22` code package (`infra/agent.tf`).
+`npm run build` in `agent/` bundles it to `build/agent` (the zip Terraform uploads); `bedrock-agentcore` and `zod` stay
+outside the bundle because the runtime loads `@fastify/*` plugins dynamically.
+Flow: alarm -> EventBridge -> `aiops-alarm-router` Lambda -> `InvokeAgentRuntime` -> structured proposal (logged).
+The agent reads the environment, compares metrics to a baseline, searches the incident knowledge base, and must return a
+Zod-validated proposal; tool calls are capped at 8 and cited incident IDs are verified against what was retrieved.
+Run it locally: `cd agent && KB_ID=... LB_DIM=app/aiops-alb/... npx tsx src/run-local.ts`.
+
+### Scoring harness
+`cd agent && KB_ID=... npx tsx src/harness/run.ts --runs 3` replays 7 canned scenarios (read saturation, connection
+exhaustion, write contention, app bottleneck, replica already exists, cache loss, noisy alarm) with fake metrics/environment
+tools and the real knowledge base, and grades action, cited incident, citation verification, tool cap and invented components.
+First result on Claude Sonnet 4.6: 5/7. It recommended a replica with high confidence for write contention and for a
+noisy alarm, so the model alone must not be trusted to gate the remediation.
+
+### Known issues to improve
+- Over-recommends `create_read_replica` and is overconfident when write latency is elevated or the alarm premise is false.
+- No deterministic precondition check between the proposal and Phase 6 remediation yet.
+- The alarm takes ~5 minutes of sustained load to fire (2 evaluation minutes plus metric lag).

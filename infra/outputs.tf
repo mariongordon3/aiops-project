@@ -41,3 +41,7 @@ output "alarm_router_function" {
 output "composite_alarm" {
   value = aws_cloudwatch_composite_alarm.read_saturation.alarm_name
 }
+
+output "agent_runtime_arn" {
+  value = aws_bedrockagentcore_agent_runtime.investigator.agent_runtime_arn
+}

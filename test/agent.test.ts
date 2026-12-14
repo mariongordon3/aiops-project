@@ -67,3 +67,33 @@ describe('proposal', () => {
     expect(unverifiedCitations({ incident_ids_cited: ['INC-001', 'INC-099'] }, new Set(['INC-001']))).toEqual(['INC-099']);
   });
 });
+
+import { scoreRun, passed } from '../agent/src/harness/checks';
+import { scenarios } from '../agent/src/harness/scenarios';
+
+describe('harness scoring', () => {
+  const proposal = (over: any = {}) => ({
+    alarm: 'a', hypothesis: 'h', confidence: 'medium',
+    evidence: [{ claim: 'c', source: 'metrics', detail: 'd' }], ruled_out: [],
+    recommendation: { action: 'create_read_replica', rationale: 'r' },
+    follow_ups: [], risk: 'r', rollback: 'b', incident_ids_cited: ['INC-001'], ...over,
+  });
+  const exp = { actions: ['create_read_replica' as const], citeAnyOf: ['INC-001'], bannedInFollowUps: /cache/i };
+
+  test('a correct run passes every check', () => {
+    expect(passed(scoreRun(exp, { proposal: proposal(), toolCalls: 4, warnings: [] }))).toBe(true);
+  });
+  test('wrong action, missing citation, unverified citation, too many tool calls and an invented cache all fail', () => {
+    const bad = scoreRun(exp, {
+      proposal: proposal({ recommendation: { action: 'no_action', rationale: 'r' }, incident_ids_cited: ['INC-009'], follow_ups: ['Add a Redis cache'] }),
+      toolCalls: 12, warnings: ['Cited incident IDs that search_incidents never returned: INC-009'],
+    });
+    expect(bad.filter((c) => !c.pass).map((c) => c.name).sort()).toEqual(
+      ['action', 'citations_verified', 'cites_expected_incident', 'no_invented_components', 'within_tool_cap']);
+  });
+  test('scenario set covers the cases a replica must and must not be recommended', () => {
+    expect(new Set(scenarios.map((s) => s.id)).size).toBe(scenarios.length);
+    expect(scenarios.filter((s) => s.expect.actions.includes('create_read_replica')).length).toBe(1);
+    expect(scenarios.filter((s) => !s.expect.actions.includes('create_read_replica')).length).toBeGreaterThanOrEqual(5);
+  });
+});

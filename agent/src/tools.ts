@@ -18,6 +18,41 @@ export interface ToolConfig {
 // Collects what the tools returned so the final answer can be checked against it.
 export interface RunContext { retrievedIncidentIds: Set<string> }
 
+
+// Tool specs are shared with the scoring harness so its fake tools look identical to the model.
+export const getMetricsSpec = {
+  name: "get_metrics",
+  description:
+    "Read CloudWatch metrics around an alarm. Returns two periods for each metric: 'window' (around the alarm) and " +
+    "'baseline' (the 30 minutes before the window), each with average, median, peak and when the peak happened. " +
+    "Compare the window to the baseline to judge whether something really changed. Each period reports 'points' (minutes with " +
+    "data) out of 'minutes_in_period'. 'no data' or few points for response time means there was little or no traffic, " +
+    "so a high median over few points describes only the busy minutes. The baseline may contain earlier incidents or " +
+    "load tests; say so if the baseline looks abnormal instead of treating it as normal. Call this once.",
+  inputSchema: z.object({
+    alarm_time: z.string().describe("ISO-8601 time the alarm fired, from the alarm event"),
+    minutes_before: z.number().int().min(5).max(120).default(20),
+    minutes_after: z.number().int().min(0).max(30).default(5),
+  }),
+};
+
+export const getEnvironmentSpec = {
+  name: "get_environment",
+  description:
+    "Describe the environment being investigated: database instance class, replicas, backup retention, app task size and " +
+    "connection pool settings, and which components exist. Treat this as the only source of truth about the architecture. " +
+    "Call this once, first.",
+  inputSchema: z.object({}),
+};
+
+export const searchIncidentsSpec = {
+  name: "search_incidents",
+  description:
+    "Search the historical incident knowledge base for incidents similar to symptoms you observed. Returns incident IDs, " +
+    "similarity scores and the incident text (root cause, resolution). Describe observed symptoms, not your guess.",
+  inputSchema: z.object({ query: z.string().describe("Observed symptoms in plain language") }),
+};
+
 export function createTools(cfg: ToolConfig, ctx: RunContext) {
   const cw = new CloudWatchClient({ region: cfg.region });
   const kb = new BedrockAgentRuntimeClient({ region: cfg.region });
@@ -52,19 +87,7 @@ export function createTools(cfg: ToolConfig, ctx: RunContext) {
   }
 
   const getMetrics = tool({
-    name: "get_metrics",
-    description:
-      "Read CloudWatch metrics around an alarm. Returns two periods for each metric: 'window' (around the alarm) and " +
-      "'baseline' (the 30 minutes before the window), each with average, median, peak and when the peak happened. " +
-      "Compare the window to the baseline to judge whether something really changed. Each period reports 'points' (minutes with " +
-      "data) out of 'minutes_in_period'. 'no data' or few points for response time means there was little or no traffic, " +
-      "so a high median over few points describes only the busy minutes. The baseline may contain earlier incidents or " +
-      "load tests; say so if the baseline looks abnormal instead of treating it as normal. Call this once.",
-    inputSchema: z.object({
-      alarm_time: z.string().describe("ISO-8601 time the alarm fired, from the alarm event"),
-      minutes_before: z.number().int().min(5).max(120).default(20),
-      minutes_after: z.number().int().min(0).max(30).default(5),
-    }),
+    ...getMetricsSpec,
     callback: async ({ alarm_time, minutes_before, minutes_after }) => {
       const w = windows(new Date(alarm_time), minutes_before, minutes_after, 30);
       const [window, baseline] = await Promise.all([fetch(w.window.start, w.window.end), fetch(w.baseline.start, w.baseline.end)]);
@@ -79,12 +102,7 @@ export function createTools(cfg: ToolConfig, ctx: RunContext) {
   });
 
   const getEnvironment = tool({
-    name: "get_environment",
-    description:
-      "Describe the environment being investigated: database instance class, replicas, backup retention, app task size and " +
-      "connection pool settings, and which components exist. Treat this as the only source of truth about the architecture. " +
-      "Call this once, first.",
-    inputSchema: z.object({}),
+    ...getEnvironmentSpec,
     callback: async () => {
       const [dbRes, svcRes] = await Promise.all([
         rds.send(new DescribeDBInstancesCommand({ DBInstanceIdentifier: cfg.dbInstanceId })),
@@ -121,11 +139,7 @@ export function createTools(cfg: ToolConfig, ctx: RunContext) {
   });
 
   const searchIncidents = tool({
-    name: "search_incidents",
-    description:
-      "Search the historical incident knowledge base for incidents similar to symptoms you observed. Returns incident IDs, " +
-      "similarity scores and the incident text (root cause, resolution). Describe observed symptoms, not your guess.",
-    inputSchema: z.object({ query: z.string().describe("Observed symptoms in plain language") }),
+    ...searchIncidentsSpec,
     callback: async ({ query }) => {
       const r = await kb.send(new RetrieveCommand({
         knowledgeBaseId: cfg.knowledgeBaseId,
