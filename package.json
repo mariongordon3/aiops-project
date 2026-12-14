@@ -8,7 +8,8 @@
     "export-incidents": "tsx scripts/export-incidents.ts",
     "ingest": "tsx scripts/ingest.ts",
     "kb-eval": "tsx scripts/kb-eval.ts",
-    "build:lambda": "esbuild lambda/alarm-router.ts --bundle --platform=node --target=node22 --format=cjs --outfile=build/lambda/alarm-router/index.js && esbuild lambda/remediation/steps.ts lambda/remediation/approval.ts --bundle --platform=node --target=node22 --format=cjs --outdir=build/lambda/remediation"
+    "build:lambda": "esbuild lambda/alarm-router.ts --bundle --platform=node --target=node22 --format=cjs --outfile=build/lambda/alarm-router/index.js && esbuild lambda/remediation/steps.ts lambda/remediation/approval.ts --bundle --platform=node --target=node22 --format=cjs --outdir=build/lambda/remediation",
+    "reset-demo": "tsx scripts/reset-demo.ts"
   },
   "devDependencies": {
     "@swc/core": "^1.15.0",

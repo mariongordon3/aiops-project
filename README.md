@@ -86,3 +86,9 @@ after and email the verdict (improved / partial / not improved / inconclusive).
   `aws rds delete-db-instance --db-instance-identifier aiops-orders-db-replica --skip-final-snapshot`.
 - A replica the same size as the primary relieves the primary but does not by itself speed up reads, so the verdict
   reports primary CPU, replica CPU and API p95 separately.
+
+## Resetting the demo
+`npm run reset-demo -- --dry-run` shows the plan; `npm run reset-demo` runs it: roll the service back to read from the
+primary, then delete the remediation replica (only if it carries the `aiops-remediation` tag), stop any workflow still waiting
+for approval, and check that no alarm is firing and `/config` reports `readReplicaInUse: false`.
+Run it after every demo run and before a full `terraform destroy`.
