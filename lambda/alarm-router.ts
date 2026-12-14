@@ -3,6 +3,7 @@
 // to investigate it, then logs the structured proposal. Phase 6 will hand the proposal to the
 // human-approval workflow instead of only logging it.
 import { BedrockAgentCoreClient, InvokeAgentRuntimeCommand } from "@aws-sdk/client-bedrock-agentcore";
+import { SFNClient, StartExecutionCommand } from "@aws-sdk/client-sfn";
 import { randomUUID } from "crypto";
 
 export interface AlarmStateChangeEvent {
@@ -54,6 +55,12 @@ export function agentPayload(s: AlarmSummary) {
   };
 }
 
+// Execution names allow letters, digits, hyphen and underscore, up to 80 characters.
+export function executionName(alarmName: string, time: string): string {
+  const stamp = time.replace(/[^0-9A-Za-z]/g, "").slice(0, 16);
+  return `${alarmName.replace(/[^0-9A-Za-z_-]/g, "-").slice(0, 55)}-${stamp}-${randomUUID().slice(0, 6)}`;
+}
+
 export const handler = async (event: AlarmStateChangeEvent) => {
   const summary = summarize(event);
   // One JSON line per alarm so it is easy to query in CloudWatch Logs Insights.
@@ -84,6 +91,16 @@ export const handler = async (event: AlarmStateChangeEvent) => {
       seconds: Math.round((Date.now() - started) / 100) / 10,
     }));
     console.log(JSON.stringify({ msg: "proposal", alarmName: summary.alarmName, proposal: p }));
+    // Hand the proposal to the approval workflow. It asks a human before anything is changed.
+    const machine = process.env.STATE_MACHINE_ARN;
+    if (machine && p) {
+      const exec = await new SFNClient({}).send(new StartExecutionCommand({
+        stateMachineArn: machine,
+        name: executionName(summary.alarmName, summary.time),
+        input: JSON.stringify({ alarm: agentPayload(summary), proposal: p }),
+      }));
+      console.log(JSON.stringify({ msg: "remediation workflow started", executionArn: exec.executionArn }));
+    }
     return { ...summary, proposal: p };
   } catch (e) {
     console.error(JSON.stringify({ msg: "investigation failed", alarmName: summary.alarmName, error: e instanceof Error ? e.message : String(e) }));

@@ -137,6 +137,19 @@ resource "aws_iam_role_policy" "alarm_router" {
   policy = data.aws_iam_policy_document.alarm_router_logs.json
 }
 
+data "aws_iam_policy_document" "alarm_router_start_workflow" {
+  statement {
+    actions   = ["states:StartExecution"]
+    resources = [aws_sfn_state_machine.remediation.arn]
+  }
+}
+
+resource "aws_iam_role_policy" "alarm_router_start_workflow" {
+  name   = "start-workflow"
+  role   = aws_iam_role.alarm_router.id
+  policy = data.aws_iam_policy_document.alarm_router_start_workflow.json
+}
+
 resource "aws_iam_role_policy" "alarm_router_invoke_agent" {
   name   = "invoke-agent"
   role   = aws_iam_role.alarm_router.id
@@ -162,10 +175,11 @@ resource "aws_lambda_function" "alarm_router" {
   environment {
     variables = {
       AGENT_RUNTIME_ARN = aws_bedrockagentcore_agent_runtime.investigator.agent_runtime_arn
+      STATE_MACHINE_ARN = aws_sfn_state_machine.remediation.arn
     }
   }
 
-  depends_on = [aws_cloudwatch_log_group.alarm_router, aws_iam_role_policy.alarm_router, aws_iam_role_policy.alarm_router_invoke_agent]
+  depends_on = [aws_cloudwatch_log_group.alarm_router, aws_iam_role_policy.alarm_router, aws_iam_role_policy.alarm_router_invoke_agent, aws_iam_role_policy.alarm_router_start_workflow]
 }
 
 ############################################

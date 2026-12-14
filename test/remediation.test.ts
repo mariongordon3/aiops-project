@@ -1,0 +1,59 @@
+import { judge, approvalLinks, approvalEmail, notifyEmail } from '../lambda/remediation/logic';
+
+describe('judge', () => {
+  test('inconclusive when load was not high before', () => {
+    expect(judge({ cpuAvg: 20 }, { cpuAvg: 5 }).verdict).toBe('inconclusive');
+    expect(judge({}, { cpuAvg: 5 }).verdict).toBe('inconclusive');
+  });
+  test('inconclusive when there is no data after, or traffic stopped', () => {
+    expect(judge({ cpuAvg: 99 }, {}).verdict).toBe('inconclusive');
+    expect(judge({ cpuAvg: 99, reqPerMin: 1000 }, { cpuAvg: 3, reqPerMin: 10 }).verdict).toBe('inconclusive');
+  });
+  test('improved when primary CPU and latency both fall', () => {
+    const j = judge({ cpuAvg: 99, p95: 3.5, reqPerMin: 900 }, { cpuAvg: 20, p95: 1.0, reqPerMin: 900 }, 60);
+    expect(j.verdict).toBe('improved');
+    expect(j.reason).toContain('replica CPU 60%');
+  });
+  test('partial when the primary is relieved but latency is unchanged', () => {
+    const j = judge({ cpuAvg: 99, p95: 3.5 }, { cpuAvg: 5, p95: 3.6 }, 99);
+    expect(j.verdict).toBe('partial');
+    expect(j.reason).toContain('replica is now doing the read work');
+  });
+  test('not improved when primary CPU stays high', () => {
+    expect(judge({ cpuAvg: 99 }, { cpuAvg: 90 }).verdict).toBe('not_improved');
+  });
+});
+
+describe('emails', () => {
+  const input = {
+    alarm: { alarmName: 'aiops-db-read-saturation', time: '2026-12-14T02:04:49Z' },
+    proposal: { hypothesis: 'h', confidence: 'high', recommendation: { action: 'create_read_replica', rationale: 'r' },
+      evidence: [{ claim: 'c', detail: 'd' }], risk: 'risk', rollback: 'rb', incident_ids_cited: ['INC-001'] },
+  };
+  test('links encode the task token so it survives a URL', () => {
+    const l = approvalLinks('https://x.example/', 'a+b/c=d&e');
+    expect(l.approve).toBe('https://x.example/?decision=approve&token=a%2Bb%2Fc%3Dd%26e');
+    expect(l.reject).toContain('decision=reject');
+  });
+  test('approval email names the action, evidence, cost warning and both links', () => {
+    const t = approvalEmail(input, 'https://x.example/', 'tok', 'aiops-orders-db-replica');
+    for (const s of ['create_read_replica', 'INC-001', 'aiops-orders-db-replica', 'bills like the primary', 'APPROVE:', 'REJECT:', 'Nothing happens until you press the button']) expect(t).toContain(s);
+  });
+  test('notify subjects stay within the SNS limit', () => {
+    expect(notifyEmail('failed', 'x'.repeat(200), 'd').subject.length).toBeLessThanOrEqual(100);
+  });
+});
+
+import { confirmPage, esc } from '../lambda/remediation/approval';
+
+describe('approval page', () => {
+  test('GET page contains a POST form and escapes the token', () => {
+    const r = confirmPage('approve', '"><script>x</script>');
+    expect(r.body).toContain('method="POST"');
+    expect(r.body).not.toContain('<script>x</script>');
+    expect(r.statusCode).toBe(200);
+  });
+  test('esc handles all five HTML specials', () => {
+    expect(esc(`&<>"'`)).toBe('&#38;&#60;&#62;&#34;&#39;');
+  });
+});

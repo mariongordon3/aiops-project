@@ -34,3 +34,14 @@ describe('agentPayload', () => {
     expect(agentPayload({ ...base, time: 'not a time' }).time).toBe('not a time');
   });
 });
+
+import { executionName } from '../lambda/alarm-router';
+
+describe('executionName', () => {
+  test('is a valid, bounded Step Functions name and unique per call', () => {
+    const a = executionName('aiops-db-read-saturation', '2026-12-14T02:04:49.336+0000');
+    expect(a).toMatch(/^[0-9A-Za-z_-]{1,80}$/);
+    expect(executionName('x'.repeat(200) + ' !', '2026-12-14T02:04:49Z').length).toBeLessThanOrEqual(80);
+    expect(a).not.toBe(executionName('aiops-db-read-saturation', '2026-12-14T02:04:49.336+0000'));
+  });
+});

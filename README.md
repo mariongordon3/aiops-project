@@ -72,3 +72,17 @@ emails a findings report before the approval request. It is report-only. Verifie
 One-time setup: authorize the `aiops-github` connection in the AWS console (Developer Tools -> Settings -> Connections),
 and set `approval_email` so the review and approval mails arrive. The ECS service ignores task-definition changes
 in Terraform because the pipeline registers new revisions.
+
+## Phase 6: human approval and remediation
+`infra/remediation.tf` + `lambda/remediation/`. After the agent's proposal, `aiops-alarm-router` starts the Step Functions
+workflow `aiops-remediation`: email the proposal with Approve/Reject links -> wait for a human (up to 24 h) -> create the
+read replica `aiops-orders-db-replica` -> wait until available -> register a task definition with `READ_DB_HOST` and roll
+the `orders-api` service -> wait for a stable rollout (rolls back if it fails) -> cool down 5 min -> compare metrics before and
+after and email the verdict (improved / partial / not improved / inconclusive).
+- The links open a confirmation page; only the POST from its button records the decision (mail scanners fetch GET links).
+  The Function URL is public, and the Step Functions task token in the link is the credential.
+- Only `create_read_replica` proposals are routed to approval; anything else just sends an informational email.
+- The replica is created by the workflow, not Terraform. Before `terraform destroy`, delete it:
+  `aws rds delete-db-instance --db-instance-identifier aiops-orders-db-replica --skip-final-snapshot`.
+- A replica the same size as the primary relieves the primary but does not by itself speed up reads, so the verdict
+  reports primary CPU, replica CPU and API p95 separately.
