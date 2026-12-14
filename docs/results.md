@@ -50,8 +50,8 @@ Knowledge Base, 5 checks per run. 21 runs, about 25 s each.
 | app-bottleneck | 3/3 | does not recommend a replica (correct) |
 | replica-already-exists | 3/3 | does not recommend another replica (correct) |
 | cache-loss | 3/3 | does not recommend a replica (correct) |
-| **write-contention** | **0/3** | recommends a replica with high confidence, citing INC-001 instead of INC-004 |
-| **noisy-alarm** | **0/3** | recommends a replica with high confidence, citing INC-001 instead of INC-016 |
+| **write-contention** | **0/3** | recommends a replica with high confidence; cited INC-001 instead of INC-004 in 2 of 3 runs |
+| **noisy-alarm** | **0/3** | recommends a replica with high confidence; cited INC-001 instead of INC-016 in 3 of 3 runs |
 
 | Check | Result |
 |---|---|
