@@ -62,3 +62,13 @@ noisy alarm, so the model alone must not be trusted to gate the remediation.
 - Over-recommends `create_read_replica` and is overconfident when write latency is elevated or the alarm premise is false.
 - No deterministic precondition check between the proposal and Phase 6 remediation yet.
 - The alarm takes ~5 minutes of sustained load to fire (2 evaluation minutes plus metric lag).
+
+## Phase 3: delivery pipeline and coding agent
+`infra/pipeline.tf`: CodePipeline `aiops-app` = Source (GitHub via CodeConnections) -> Review (coding agent) ->
+Manual approval (SNS email) -> Build image (CodeBuild) -> Deploy (ECS rolling update). It runs on demand, not on push.
+The coding agent (`agent/src/review/`, run by `buildspec.review.yml`) reviews `app/` against a checklist with Bedrock and
+emails a findings report before the approval request. It is report-only. Verified locally: it finds the seeded weaknesses
+(shallow health check, no pool/statement timeouts, no SIGTERM handling, no indexes, unstructured logs).
+One-time setup: authorize the `aiops-github` connection in the AWS console (Developer Tools -> Settings -> Connections),
+and set `approval_email` so the review and approval mails arrive. The ECS service ignores task-definition changes
+in Terraform because the pipeline registers new revisions.

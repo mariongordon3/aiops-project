@@ -256,5 +256,10 @@ resource "aws_ecs_service" "app" {
     container_port   = 3000
   }
 
+  # The pipeline's deploy stage registers new task definition revisions; do not let Terraform revert them.
+  lifecycle {
+    ignore_changes = [task_definition]
+  }
+
   depends_on = [aws_lb_listener.http]
 }

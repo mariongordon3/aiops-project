@@ -1,0 +1,27 @@
+version: 0.2
+
+env:
+  shell: bash
+
+# The coding agent: reviews app/ with Bedrock and mails the findings before the manual approval step.
+# Report-only. SNS_TOPIC_ARN and MODEL_ID are set on the CodeBuild project by Terraform (infra/pipeline.tf).
+phases:
+  install:
+    runtime-versions:
+      nodejs: 22
+    commands:
+      - cd agent && npm ci --no-audit --no-fund
+  build:
+    commands:
+      - cd agent && npx tsx src/review/review.ts --repo .. --out ../review.json --report ../review.txt
+  post_build:
+    commands:
+      - |
+        if [ -f review.txt ]; then
+          aws sns publish --topic-arn "$SNS_TOPIC_ARN" --subject "AI code review: $(echo "$CODEBUILD_RESOLVED_SOURCE_VERSION" | cut -c1-8)" --message file://review.txt > /dev/null
+        fi
+
+artifacts:
+  files:
+    - review.txt
+    - review.json

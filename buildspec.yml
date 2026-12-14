@@ -17,3 +17,9 @@ phases:
     commands:
       - docker push "$ECR_REPO_URL:latest"
       - docker push "$ECR_REPO_URL:$TAG"
+      - printf '[{"name":"orders-api","imageUri":"%s:%s"}]' "$ECR_REPO_URL" "$TAG" > imagedefinitions.json
+
+# Only used when run by the pipeline: the ECS deploy action reads this file to roll the service to the new image.
+artifacts:
+  files:
+    - imagedefinitions.json
