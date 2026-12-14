@@ -281,7 +281,7 @@ resource "aws_codepipeline" "app" {
         FullRepositoryId     = var.github_repo_id
         BranchName           = "main"
         OutputArtifactFormat = "CODEBUILD_CLONE_REF" # full git clone so the reviewer can diff
-        DetectChanges        = "false"               # run on demand, not on every push
+        DetectChanges        = "false"               # pushes are handled by the V2 trigger below
       }
     }
   }
@@ -346,6 +346,24 @@ resource "aws_codepipeline" "app" {
         ClusterName = aws_ecs_cluster.main.name
         ServiceName = aws_ecs_service.app.name
         FileName    = "imagedefinitions.json"
+      }
+    }
+  }
+
+  # Start a run when main changes in the files that make up the deployed app. Docs, Terraform and
+  # agent changes do not start one, so they cannot trigger a model review or an approval email.
+  # The manual approval stage still gates every deploy.
+  trigger {
+    provider_type = "CodeStarSourceConnection"
+    git_configuration {
+      source_action_name = "GitHub"
+      push {
+        branches {
+          includes = ["main"]
+        }
+        file_paths {
+          includes = ["app/**", "buildspec.yml", "buildspec.review.yml"]
+        }
       }
     }
   }
