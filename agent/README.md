@@ -12,4 +12,13 @@ Findings (Phase 5 spike):
 - Amazon Nova Pro looped on tool calls (70+) and crashed; not suitable.
 - Anthropic models need the one-time use-case form (Bedrock console / `put-use-case-for-model-access`).
 
-Run: `KB_ID=... LB_DIM=app/aiops-alb/... MODEL_ID=global.anthropic.claude-sonnet-4-6 npx tsx src/spike.ts`
+## Structure (after the spike)
+- `src/tools.ts` `get_environment` (real RDS/ECS facts), `get_metrics` (window vs baseline, sparse-series aware), `search_incidents` (KB).
+- `src/proposal.ts` Zod schema for the structured proposal; `unverifiedCitations` flags incident IDs the agent never retrieved.
+- `src/limits.ts` tool-call cap (default 8); `src/agent.ts` `investigate()` also has a 120 s timeout.
+- `src/run-local.ts` replays an alarm: `KB_ID=... LB_DIM=app/aiops-alb/... npx tsx src/run-local.ts`.
+
+Result on the real 2026-12-14T02:04:49Z alarm (Sonnet 4.6): 4 tool calls, ~26 s, `create_read_replica`, confidence medium,
+flagged its own baseline as unreliable (it contained an earlier load test), cited only INC-001, 3 follow-ups.
+The agent's role will need: cloudwatch:GetMetricData, rds:DescribeDBInstances, ecs:DescribeServices,
+ecs:DescribeTaskDefinition, bedrock:Retrieve, bedrock:InvokeModel.
