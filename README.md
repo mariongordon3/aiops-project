@@ -84,6 +84,9 @@ after and email the verdict (improved / partial / not improved / inconclusive).
 - Only `create_read_replica` proposals are routed to approval; anything else just sends an informational email.
 - The replica is created by the workflow, not Terraform. Before `terraform destroy`, delete it:
   `aws rds delete-db-instance --db-instance-identifier aiops-orders-db-replica --skip-final-snapshot`.
+- RDS cannot replicate a PostgreSQL instance that uses a managed master password (`manage_master_user_password`).
+  The first real run of this workflow failed on that at CreateReplica (nothing was changed). The database now uses a
+  Terraform-generated password stored in its own secret (`aiops/orders-db-credentials`); the password is in the local state.
 - A replica the same size as the primary relieves the primary but does not by itself speed up reads, so the verdict
   reports primary CPU, replica CPU and API p95 separately.
 

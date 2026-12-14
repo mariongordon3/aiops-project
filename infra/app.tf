@@ -58,9 +58,27 @@ resource "aws_security_group" "db" {
 }
 
 ############################################
-# RDS PostgreSQL. Credentials are generated and stored in Secrets Manager by RDS,
-# so no password appears in the Terraform config or state.
+# RDS PostgreSQL. RDS cannot create a read replica from an instance that uses a managed master password
+# (manage_master_user_password), and the Phase 6 remediation needs a replica, so Terraform generates the
+# password and stores it in its own Secrets Manager secret. The password is in the (git-ignored) local state.
 ############################################
+resource "random_password" "db" {
+  length  = 32
+  special = true
+  # RDS forbids / @ " and spaces in the master password.
+  override_special = "_-."
+}
+
+resource "aws_secretsmanager_secret" "db" {
+  name                    = "aiops/orders-db-credentials"
+  recovery_window_in_days = 0 # demo: delete immediately on destroy so the name can be reused
+}
+
+resource "aws_secretsmanager_secret_version" "db" {
+  secret_id     = aws_secretsmanager_secret.db.id
+  secret_string = jsonencode({ username = aws_db_instance.primary.username, password = random_password.db.result })
+}
+
 resource "aws_db_subnet_group" "main" {
   name       = "aiops-db-subnets"
   subnet_ids = aws_subnet.private[*].id
@@ -74,9 +92,9 @@ resource "aws_db_instance" "primary" {
   allocated_storage = 20
   storage_type      = "gp3"
 
-  db_name                     = var.db_name
-  username                    = "orders_admin"
-  manage_master_user_password = true
+  db_name  = var.db_name
+  username = "orders_admin"
+  password = random_password.db.result
 
   db_subnet_group_name   = aws_db_subnet_group.main.name
   vpc_security_group_ids = [aws_security_group.db.id]
@@ -134,7 +152,7 @@ resource "aws_iam_role_policy_attachment" "task_execution" {
 data "aws_iam_policy_document" "read_db_secret" {
   statement {
     actions   = ["secretsmanager:GetSecretValue"]
-    resources = [aws_db_instance.primary.master_user_secret[0].secret_arn]
+    resources = [aws_secretsmanager_secret.db.arn]
   }
 }
 
@@ -219,8 +237,8 @@ resource "aws_ecs_task_definition" "app" {
     ]
 
     secrets = [
-      { name = "DB_USER", valueFrom = "${aws_db_instance.primary.master_user_secret[0].secret_arn}:username::" },
-      { name = "DB_PASSWORD", valueFrom = "${aws_db_instance.primary.master_user_secret[0].secret_arn}:password::" },
+      { name = "DB_USER", valueFrom = "${aws_secretsmanager_secret.db.arn}:username::" },
+      { name = "DB_PASSWORD", valueFrom = "${aws_secretsmanager_secret.db.arn}:password::" },
     ]
 
     logConfiguration = {
