@@ -17,4 +17,3 @@ function makePool(host: string): Pool {
 export const writePool = makePool(config.db.host);
 export const readPool = config.readHost ? makePool(config.readHost) : writePool;
 export const readReplicaInUse = readPool !== writePool;
-// Trigger test: a push that touches app/ should start the pipeline.
