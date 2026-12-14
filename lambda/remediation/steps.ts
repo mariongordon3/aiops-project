@@ -4,7 +4,7 @@ import { CloudWatchClient, GetMetricDataCommand } from "@aws-sdk/client-cloudwat
 import { DescribeServicesCommand, DescribeTaskDefinitionCommand, ECSClient, RegisterTaskDefinitionCommand, UpdateServiceCommand, type ContainerDefinition } from "@aws-sdk/client-ecs";
 import { CreateDBInstanceReadReplicaCommand, DBInstanceNotFoundFault, DescribeDBInstancesCommand, RDSClient } from "@aws-sdk/client-rds";
 import { PublishCommand, SNSClient } from "@aws-sdk/client-sns";
-import { approvalEmail, judge, notifyEmail, type ApprovalInput, type NotifyKind, type Window } from "./logic";
+import { approvalEmail, judge, notifyEmail, verificationWindows, type ApprovalInput, type NotifyKind, type Window } from "./logic";
 
 const rds = new RDSClient({});
 const ecs = new ECSClient({});
@@ -68,12 +68,13 @@ const withReadHost = (c: ContainerDefinition, host: string): ContainerDefinition
   c.name !== "orders-api" ? c : { ...c, environment: [...(c.environment ?? []).filter((e) => e.name !== "READ_DB_HOST"), { name: "READ_DB_HOST", value: host }] };
 
 async function applyReadHost() {
+  const changedAt = new Date().toISOString();
   const replica = await findInstance(replicaId());
   const host = replica?.Endpoint?.Address;
   if (!host) throw new Error("replica has no endpoint yet");
   const { svc, td } = await currentTaskDefinition();
   const already = td.containerDefinitions?.some((c) => c.environment?.some((e) => e.name === "READ_DB_HOST" && e.value === host));
-  if (already) return { readHost: host, taskDefinition: svc.taskDefinition!, previousTaskDefinition: svc.taskDefinition!, changed: false };
+  if (already) return { readHost: host, taskDefinition: svc.taskDefinition!, previousTaskDefinition: svc.taskDefinition!, changed: false, changedAt };
   const reg = await ecs.send(new RegisterTaskDefinitionCommand({
     family: td.family,
     cpu: td.cpu,
@@ -87,7 +88,7 @@ async function applyReadHost() {
   }));
   const newArn = reg.taskDefinition!.taskDefinitionArn!;
   await ecs.send(new UpdateServiceCommand({ cluster: env("ECS_CLUSTER"), service: env("ECS_SERVICE"), taskDefinition: newArn }));
-  return { readHost: host, taskDefinition: newArn, previousTaskDefinition: svc.taskDefinition!, changed: true };
+  return { readHost: host, taskDefinition: newArn, previousTaskDefinition: svc.taskDefinition!, changed: true, changedAt };
 }
 
 async function serviceStatus(expected: string) {
@@ -96,7 +97,7 @@ async function serviceStatus(expected: string) {
   const primary = d.find((x) => x.status === "PRIMARY");
   if (primary?.rolloutState === "FAILED") return { outcome: "failed", detail: primary.rolloutStateReason ?? "rollout failed" };
   const stable = d.length === 1 && primary?.rolloutState === "COMPLETED" && primary.taskDefinition === expected && svc.runningCount === svc.desiredCount;
-  return { outcome: stable ? "stable" : "pending", detail: `${svc.runningCount}/${svc.desiredCount} running, ${d.length} deployment(s)` };
+  return { outcome: stable ? "stable" : "pending", detail: `${svc.runningCount}/${svc.desiredCount} running, ${d.length} deployment(s)`, observedAt: new Date().toISOString() };
 }
 
 async function rollback(previous: string) {
@@ -133,19 +134,18 @@ async function readsOnReplica(): Promise<boolean | undefined> {
   }
 }
 
-async function verify(alarmTime: string, alarmName: string, taskDefinition: string, previous: string) {
-  const at = new Date(alarmTime);
-  const now = new Date();
-  // RDS and ALB metrics lag by one to two minutes, so the "after" window ends two minutes ago.
-  const afterEnd = new Date(now.getTime() - 2 * 60000);
-  const before = await windowStats(new Date(at.getTime() - 5 * 60000), at);
-  const after = await windowStats(new Date(afterEnd.getTime() - 5 * 60000), afterEnd, replicaId());
+async function verify(alarmName: string, taskDefinition: string, previous: string, changedAt: string, stableAt: string) {
+  const w = verificationWindows(new Date(changedAt), new Date(stableAt), new Date());
+  const before = await windowStats(w.before.from, w.before.to);
+  const after = w.after ? await windowStats(w.after.from, w.after.to, replicaId()) : undefined;
   const replicaInUse = await readsOnReplica();
-  const j = judge(before.window, after.window, after.replicaCpu);
+  const j = after ? judge(before.window, after.window, after.replicaCpu) : { verdict: "inconclusive", reason: "Less than two minutes of settled data after the rollout, so there is nothing reliable to compare." };
+  const fmt = (r: { from: Date; to: Date }) => `${r.from.toISOString().slice(11, 16)}-${r.to.toISOString().slice(11, 16)} UTC`;
   const body = [
     `Verdict: ${j.verdict.toUpperCase()}`,
     j.reason,
     "",
+    `Compared: before = ${fmt(w.before)} (steady state before the rollout), after = ${w.after ? fmt(w.after) : "not enough settled data"} (starts a minute after the rollout was stable).`,
     `Reads routed to the replica (/config readReplicaInUse): ${replicaInUse === undefined ? "could not check" : replicaInUse}`,
     `Task definition now: ${taskDefinition}`,
     `To roll back: aws ecs update-service --cluster ${env("ECS_CLUSTER")} --service ${env("ECS_SERVICE")} --task-definition ${previous}`,
@@ -165,6 +165,8 @@ export interface StepEvent {
   detail?: string;
   taskDefinition?: string;
   previousTaskDefinition?: string;
+  changedAt?: string;
+  stableAt?: string;
 }
 
 export const handler = async (e: StepEvent) => {
@@ -185,7 +187,7 @@ export const handler = async (e: StepEvent) => {
     case "applyReadHost": return applyReadHost();
     case "serviceStatus": return serviceStatus(e.taskDefinition!);
     case "rollback": return rollback(e.previousTaskDefinition!);
-    case "verify": return verify(e.alarm!.time, e.alarm!.alarmName, e.taskDefinition!, e.previousTaskDefinition!);
+    case "verify": return verify(e.alarm!.alarmName, e.taskDefinition!, e.previousTaskDefinition!, e.changedAt!, e.stableAt!);
     default: throw new Error(`unknown op ${(e as StepEvent).op}`);
   }
 };

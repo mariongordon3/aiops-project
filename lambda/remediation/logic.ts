@@ -38,6 +38,21 @@ export function judge(before: Window, after: Window, replicaCpuAfter?: number): 
   return { verdict: "partial", reason: `The primary is relieved but API latency did not improve; the replica is now doing the read work. ${detail}` };
 }
 
+export interface Range { from: Date; to: Date }
+
+/**
+ * Windows for judging a change. "Before" is the 5 minutes ending when the rollout started (steady state under load).
+ * "After" starts a minute after the rollout was seen stable, so the transition is excluded, and ends two minutes ago
+ * because CloudWatch metrics lag. With less than two minutes of settled data there is no "after" window.
+ */
+export function verificationWindows(changedAt: Date, stableAt: Date, now: Date): { before: Range; after?: Range & { minutes: number } } {
+  const before = { from: new Date(changedAt.getTime() - 5 * 60000), to: changedAt };
+  const to = new Date(now.getTime() - 2 * 60000);
+  const from = new Date(Math.max(stableAt.getTime() + 60000, to.getTime() - 5 * 60000));
+  const minutes = (to.getTime() - from.getTime()) / 60000;
+  return { before, after: minutes >= 2 ? { from, to, minutes } : undefined };
+}
+
 export interface ApprovalInput {
   alarm: { alarmName: string; time: string };
   proposal: {

@@ -313,6 +313,7 @@ resource "aws_sfn_state_machine" "remediation" {
           "readHost.$"               = "$.Payload.readHost"
           "taskDefinition.$"         = "$.Payload.taskDefinition"
           "previousTaskDefinition.$" = "$.Payload.previousTaskDefinition"
+          "changedAt.$"              = "$.Payload.changedAt"
         }
         ResultPath = "$.deploy"
         Retry      = local.lambda_retry
@@ -327,7 +328,7 @@ resource "aws_sfn_state_machine" "remediation" {
           FunctionName = local.step_fn
           Payload      = { op = "serviceStatus", "taskDefinition.$" = "$.deploy.taskDefinition" }
         }
-        ResultSelector = { "outcome.$" = "$.Payload.outcome", "detail.$" = "$.Payload.detail" }
+        ResultSelector = { "outcome.$" = "$.Payload.outcome", "detail.$" = "$.Payload.detail", "observedAt.$" = "$.Payload.observedAt" }
         ResultPath     = "$.deployState"
         Retry          = local.lambda_retry
         Catch          = local.to_failed
@@ -361,7 +362,7 @@ resource "aws_sfn_state_machine" "remediation" {
         Next = "NotifyFailed"
       }
 
-      CoolDown = { Type = "Wait", Seconds = 300, Next = "Verify" }
+      CoolDown = { Type = "Wait", Seconds = 420, Next = "Verify" }
       Verify = {
         Type     = "Task"
         Resource = "arn:aws:states:::lambda:invoke"
@@ -372,6 +373,8 @@ resource "aws_sfn_state_machine" "remediation" {
             "alarm.$"                  = "$.alarm"
             "taskDefinition.$"         = "$.deploy.taskDefinition"
             "previousTaskDefinition.$" = "$.deploy.previousTaskDefinition"
+            "changedAt.$"              = "$.deploy.changedAt"
+            "stableAt.$"               = "$.deployState.observedAt"
           }
         }
         ResultSelector = { "verdict.$" = "$.Payload.verdict", "reason.$" = "$.Payload.reason" }

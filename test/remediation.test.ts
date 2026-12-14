@@ -57,3 +57,24 @@ describe('approval page', () => {
     expect(esc(`&<>"'`)).toBe('&#38;&#60;&#62;&#34;&#39;');
   });
 });
+
+import { verificationWindows } from '../lambda/remediation/logic';
+
+describe('verificationWindows', () => {
+  const t = (s: string) => new Date(`2026-12-14T${s}Z`);
+  test('before ends when the rollout started; after starts a minute after it was stable and ends two minutes ago', () => {
+    const w = verificationWindows(t('07:11:00'), t('07:12:38'), t('07:19:40'));
+    expect(w.before.from).toEqual(t('07:06:00'));
+    expect(w.before.to).toEqual(t('07:11:00'));
+    expect(w.after!.from).toEqual(t('07:13:38'));
+    expect(w.after!.to).toEqual(t('07:17:40'));
+    expect(w.after!.minutes).toBeCloseTo(4, 1);
+  });
+  test('the after window never reaches back before the settled period, even long afterwards', () => {
+    const w = verificationWindows(t('07:11:00'), t('07:12:38'), t('08:30:00'));
+    expect(w.after!.to.getTime() - w.after!.from.getTime()).toBe(5 * 60000);
+  });
+  test('there is no after window when less than two minutes have settled', () => {
+    expect(verificationWindows(t('07:11:00'), t('07:12:38'), t('07:15:00')).after).toBeUndefined();
+  });
+});
