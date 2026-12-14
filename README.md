@@ -31,3 +31,13 @@ Run `terraform destroy` when you are done: the ALB and RDS cost money while they
 - No graceful shutdown on SIGTERM and no `statement_timeout` on queries.
 - No caching of the report endpoint.
 The app already splits reads (`readPool`) from writes (`writePool`), controlled by `READ_DB_HOST`.
+
+## Phase 4: monitoring and alert routing
+`infra/monitoring.tf`: alarms on RDS CPU, ALB p95 response time, RDS write latency and connection count, plus a
+composite alarm `aiops-db-read-saturation` = CPU high AND responses slow AND NOT write latency high.
+EventBridge routes that alarm (and the connections alarm) entering ALARM to the `aiops-alarm-router` Lambda
+(`lambda/alarm-router.ts`), which currently logs the event; Phase 5 makes it start the agent.
+`RDS ReadLatency` is not used: it measures disk reads and stays ~1 ms because the table fits in memory.
+Build the Lambda before `terraform apply`: `npm run build:lambda`.
+Test it: `BASE_URL=http://<alb-dns> caffeinate -i -s npm run loadtest -- --clients 30 --seconds 300`.
+The alarms need 2 consecutive minutes over threshold, so the load has to be sustained (don't let the laptop sleep).

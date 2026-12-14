@@ -53,3 +53,30 @@ variable "github_repo_url" {
   type        = string
   default     = "https://github.com/mariongordon3/aiops-project.git"
 }
+
+############################################
+# Phase 4: alarm thresholds
+############################################
+variable "alarm_cpu_threshold" {
+  description = "RDS CPU percent that counts as saturated (the load test sustains ~99%, idle is ~4%)"
+  type        = number
+  default     = 80
+}
+
+variable "alarm_response_seconds" {
+  description = "ALB p95 target response time in seconds that counts as slow (idle ~0.3s, under load 2-4s)"
+  type        = number
+  default     = 1
+}
+
+variable "alarm_write_latency_seconds" {
+  description = "RDS write latency in seconds above which writes are no longer 'normal' (observed under load: under 0.01s)"
+  type        = number
+  default     = 0.05
+}
+
+variable "alarm_connections_threshold" {
+  description = "RDS connection count that signals connection exhaustion (the app holds ~20 normally)"
+  type        = number
+  default     = 80
+}

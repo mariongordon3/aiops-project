@@ -33,3 +33,11 @@ output "db_secret_arn" {
 output "codebuild_project" {
   value = aws_codebuild_project.app_image.name
 }
+
+output "alarm_router_function" {
+  value = aws_lambda_function.alarm_router.function_name
+}
+
+output "composite_alarm" {
+  value = aws_cloudwatch_composite_alarm.read_saturation.alarm_name
+}
