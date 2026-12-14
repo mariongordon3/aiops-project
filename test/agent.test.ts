@@ -54,7 +54,7 @@ describe('proposal', () => {
     evidence: [{ claim: 'c', source: 'metrics', detail: 'cpu 99.5%' }],
     ruled_out: [{ cause: 'x', reason: 'y' }],
     recommendation: { action: 'create_read_replica', rationale: 'r' },
-    follow_ups: ['add index'], risk: 'r', rollback: 'b', incident_ids_cited: ['INC-001'],
+    expected_effect: 'e', follow_ups: ['add index'], risk: 'r', rollback: 'b', incident_ids_cited: ['INC-001'],
   };
   test('accepts a valid proposal', () => {
     expect(ProposalSchema.safeParse(valid).success).toBe(true);
@@ -76,7 +76,7 @@ describe('harness scoring', () => {
     alarm: 'a', hypothesis: 'h', confidence: 'medium',
     evidence: [{ claim: 'c', source: 'metrics', detail: 'd' }], ruled_out: [],
     recommendation: { action: 'create_read_replica', rationale: 'r' },
-    follow_ups: [], risk: 'r', rollback: 'b', incident_ids_cited: ['INC-001'], ...over,
+    expected_effect: 'e', follow_ups: [], risk: 'r', rollback: 'b', incident_ids_cited: ['INC-001'], ...over,
   });
   const exp = { actions: ['create_read_replica' as const], citeAnyOf: ['INC-001'], bannedInFollowUps: /cache/i };
 
@@ -95,5 +95,58 @@ describe('harness scoring', () => {
     expect(new Set(scenarios.map((s) => s.id)).size).toBe(scenarios.length);
     expect(scenarios.filter((s) => s.expect.actions.includes('create_read_replica')).length).toBe(1);
     expect(scenarios.filter((s) => !s.expect.actions.includes('create_read_replica')).length).toBeGreaterThanOrEqual(5);
+  });
+});
+
+import { checkReplicaPreconditions, applyGate, toolResultJson } from '../agent/src/gate';
+
+describe('replica gate', () => {
+  const byId = (id: string) => scenarios.find((s) => s.id === id)!;
+  const run = (id: string) => checkReplicaPreconditions({ environment: byId(id).environment, metrics: byId(id).metrics });
+  const prop: any = {
+    alarm: 'a', hypothesis: 'h', confidence: 'high', evidence: [{ claim: 'c', source: 'metrics', detail: 'd' }], ruled_out: [],
+    recommendation: { action: 'create_read_replica', rationale: 'because' }, expected_effect: 'e', follow_ups: [],
+    risk: 'r', rollback: 'b', incident_ids_cited: ['INC-001'],
+  };
+
+  test('passes the genuine read-saturation scenario', () => {
+    expect(run('read-saturation')).toMatchObject({ passed: true, failures: [], skipped: [] });
+  });
+  test('blocks every scenario where a replica is the wrong fix', () => {
+    for (const s of scenarios.filter((x) => !x.expect.actions.includes('create_read_replica')))
+      expect({ id: s.id, passed: run(s.id).passed }).toEqual({ id: s.id, passed: false });
+  });
+  test.each([
+    ['write-contention', /write latency is high/],
+    ['noisy-alarm', /users are not affected/],
+    ['connection-exhaustion', /connections are exhausted/],
+    ['app-bottleneck', /app tier is saturated/],
+    ['replica-already-exists', /already exists/],
+    ['cache-loss', /cache layer exists/],
+  ])('%s is blocked for the right reason', (id, why) => {
+    expect(run(id).failures.join(' | ')).toMatch(why);
+  });
+  test('missing tool data fails closed', () => {
+    const g = checkReplicaPreconditions({});
+    expect(g.passed).toBe(false);
+    expect(g.skipped.length).toBe(2);
+  });
+  test('downgrades an unsafe replica proposal to needs_human_investigation with low confidence', () => {
+    const r = applyGate(prop, { environment: byId('write-contention').environment, metrics: byId('write-contention').metrics });
+    expect(r.downgraded).toBe(true);
+    expect(r.proposal.recommendation.action).toBe('needs_human_investigation');
+    expect(r.proposal.confidence).toBe('low');
+    expect(r.proposal.recommendation.rationale).toMatch(/Original rationale: because/);
+  });
+  test('leaves a safe replica proposal and non-replica proposals untouched', () => {
+    const ok = applyGate(prop, { environment: byId('read-saturation').environment, metrics: byId('read-saturation').metrics });
+    expect(ok.downgraded).toBe(false); expect(ok.proposal).toBe(prop);
+    const noop = { ...prop, recommendation: { action: 'no_action', rationale: 'r' } };
+    expect(applyGate(noop, {}).proposal).toBe(noop);
+  });
+  test('toolResultJson reads json blocks and JSON text blocks', () => {
+    expect(toolResultJson({ content: [{ json: { a: 1 } }] })).toEqual({ a: 1 });
+    expect(toolResultJson({ content: [{ text: '{"b":2}' }] })).toEqual({ b: 2 });
+    expect(toolResultJson({ content: [{ text: 'not json' }] })).toBeUndefined();
   });
 });

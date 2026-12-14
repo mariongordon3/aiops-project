@@ -60,6 +60,7 @@ export interface ApprovalInput {
     confidence: string;
     recommendation: { action: string; rationale: string };
     evidence: { claim: string; detail: string }[];
+    expected_effect?: string;
     risk: string;
     rollback: string;
     incident_ids_cited: string[];
@@ -79,6 +80,7 @@ export function approvalEmail(input: ApprovalInput, baseUrl: string, token: stri
     "",
     `Hypothesis: ${p.hypothesis}`,
     `Rationale: ${p.recommendation.rationale}`,
+    ...(p.expected_effect ? [`What this will and will not change: ${p.expected_effect}`] : []),
     `Similar past incidents: ${p.incident_ids_cited.join(", ") || "none"}`,
     "",
     "Evidence:",
@@ -96,11 +98,33 @@ export function approvalEmail(input: ApprovalInput, baseUrl: string, token: stri
   ].join("\n");
 }
 
-export type NotifyKind = "no_action" | "rejected" | "expired" | "failed" | "result";
+// Can RDS create a read replica of this primary right now? Checked before a human is asked to approve,
+// because the first real run was approved and then failed at CreateReplica (managed master password).
+export interface PrimaryFacts {
+  DBInstanceStatus?: string;
+  Engine?: string;
+  BackupRetentionPeriod?: number;
+  MasterUserSecret?: unknown; // present when RDS manages the master password
+  ReadReplicaSourceDBInstanceIdentifier?: string;
+}
+
+export function replicaPreflight(db: PrimaryFacts | undefined): { ok: boolean; problems: string[] } {
+  if (!db) return { ok: false, problems: ["the primary database was not found"] };
+  const problems: string[] = [];
+  if (db.DBInstanceStatus !== "available") problems.push(`the primary is ${db.DBInstanceStatus ?? "in an unknown state"}, not available`);
+  if (db.ReadReplicaSourceDBInstanceIdentifier) problems.push("the instance is itself a replica");
+  if ((db.BackupRetentionPeriod ?? 0) < 1) problems.push("automated backups are off, and a replica needs them");
+  if (db.MasterUserSecret && /postgres/i.test(db.Engine ?? ""))
+    problems.push("RDS manages the master password, and RDS cannot create a replica of a PostgreSQL primary in that mode");
+  return { ok: problems.length === 0, problems };
+}
+
+export type NotifyKind = "no_action" | "blocked" | "rejected" | "expired" | "failed" | "result";
 
 export function notifyEmail(kind: NotifyKind, alarmName: string, detail: string): { subject: string; body: string } {
   const subjects: Record<NotifyKind, string> = {
     no_action: `AIOps: no automatic fix proposed for ${alarmName}`,
+    blocked: `AIOps: fix cannot be applied for ${alarmName}`,
     rejected: `AIOps: remediation rejected for ${alarmName}`,
     expired: `AIOps: approval request expired for ${alarmName}`,
     failed: `AIOps: remediation FAILED for ${alarmName}`,

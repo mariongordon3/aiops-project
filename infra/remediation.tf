@@ -189,9 +189,43 @@ resource "aws_sfn_state_machine" "remediation" {
     States = {
       ChooseAction = {
         Type    = "Choice"
-        Choices = [{ Variable = "$.proposal.recommendation.action", StringEquals = "create_read_replica", Next = "RequestApproval" }]
+        Choices = [{ Variable = "$.proposal.recommendation.action", StringEquals = "create_read_replica", Next = "Preflight" }]
         Default = "NotifyNoAction"
       }
+
+      # Fail early, before a human is asked to approve something RDS cannot do.
+      Preflight = {
+        Type           = "Task"
+        Resource       = "arn:aws:states:::lambda:invoke"
+        Parameters     = { FunctionName = local.step_fn, Payload = { op = "preflight" } }
+        ResultSelector = { "ok.$" = "$.Payload.ok", "summary.$" = "$.Payload.summary" }
+        ResultPath     = "$.preflight"
+        Retry          = local.lambda_retry
+        Catch          = local.to_failed
+        Next           = "PreflightOk"
+      }
+      PreflightOk = {
+        Type    = "Choice"
+        Choices = [{ Variable = "$.preflight.ok", BooleanEquals = true, Next = "RequestApproval" }]
+        Default = "NotifyBlocked"
+      }
+      NotifyBlocked = {
+        Type     = "Task"
+        Resource = "arn:aws:states:::lambda:invoke"
+        Parameters = {
+          FunctionName = local.step_fn
+          Payload = {
+            op         = "notify"
+            kind       = "blocked"
+            "alarm.$"  = "$.alarm"
+            "detail.$" = "States.Format('The agent recommended a read replica, but it cannot be created: {}. Nothing was changed and no approval was requested.', $.preflight.summary)"
+          }
+        }
+        ResultPath = null
+        Retry      = local.lambda_retry
+        Next       = "FixBlocked"
+      }
+      FixBlocked = { Type = "Succeed" }
 
       NotifyNoAction = {
         Type     = "Task"

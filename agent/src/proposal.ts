@@ -15,6 +15,7 @@ export const ProposalSchema = z.object({
     action: z.enum(["create_read_replica", "no_action", "needs_human_investigation"]),
     rationale: z.string(),
   }),
+  expected_effect: z.string().describe("What the action will change and what it will not, in plain words"),
   follow_ups: z.array(z.string()).describe("Other worthwhile changes, e.g. adding an index. Not executed automatically."),
   risk: z.string(),
   rollback: z.string(),

@@ -1,4 +1,4 @@
-import { judge, approvalLinks, approvalEmail, notifyEmail } from '../lambda/remediation/logic';
+import { judge, approvalLinks, approvalEmail, notifyEmail, replicaPreflight } from '../lambda/remediation/logic';
 
 describe('judge', () => {
   test('inconclusive when load was not high before', () => {
@@ -76,5 +76,32 @@ describe('verificationWindows', () => {
   });
   test('there is no after window when less than two minutes have settled', () => {
     expect(verificationWindows(t('07:11:00'), t('07:12:38'), t('07:15:00')).after).toBeUndefined();
+  });
+});
+
+describe('replica preflight', () => {
+  const good = { DBInstanceStatus: 'available', Engine: 'postgres', BackupRetentionPeriod: 1 };
+  test('passes a normal primary', () => {
+    expect(replicaPreflight(good)).toEqual({ ok: true, problems: [] });
+  });
+  test('catches the managed master password defect found in the first real run', () => {
+    const r = replicaPreflight({ ...good, MasterUserSecret: { SecretArn: 'arn' } });
+    expect(r.ok).toBe(false);
+    expect(r.problems[0]).toMatch(/manages the master password/);
+  });
+  test('does not apply the managed-password rule to other engines', () => {
+    expect(replicaPreflight({ ...good, Engine: 'mysql', MasterUserSecret: {} }).ok).toBe(true);
+  });
+  test('catches backups off, a busy primary, a missing primary, and a replica as source', () => {
+    expect(replicaPreflight({ ...good, BackupRetentionPeriod: 0 }).problems.join()).toMatch(/backups/);
+    expect(replicaPreflight({ ...good, DBInstanceStatus: 'modifying' }).problems.join()).toMatch(/modifying/);
+    expect(replicaPreflight(undefined).problems).toEqual(['the primary database was not found']);
+    expect(replicaPreflight({ ...good, ReadReplicaSourceDBInstanceIdentifier: 'x' }).ok).toBe(false);
+  });
+  test('reports every problem, not just the first', () => {
+    expect(replicaPreflight({ ...good, BackupRetentionPeriod: 0, MasterUserSecret: {} }).problems).toHaveLength(2);
+  });
+  test('blocked notification has its own subject', () => {
+    expect(notifyEmail('blocked', 'a', 'why').subject).toBe('AIOps: fix cannot be applied for a');
   });
 });

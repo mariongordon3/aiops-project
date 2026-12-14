@@ -4,7 +4,7 @@ import { CloudWatchClient, GetMetricDataCommand } from "@aws-sdk/client-cloudwat
 import { DescribeServicesCommand, DescribeTaskDefinitionCommand, ECSClient, RegisterTaskDefinitionCommand, UpdateServiceCommand, type ContainerDefinition } from "@aws-sdk/client-ecs";
 import { CreateDBInstanceReadReplicaCommand, DBInstanceNotFoundFault, DescribeDBInstancesCommand, RDSClient } from "@aws-sdk/client-rds";
 import { PublishCommand, SNSClient } from "@aws-sdk/client-sns";
-import { approvalEmail, judge, notifyEmail, verificationWindows, type ApprovalInput, type NotifyKind, type Window } from "./logic";
+import { approvalEmail, judge, notifyEmail, replicaPreflight, verificationWindows, type ApprovalInput, type NotifyKind, type Window } from "./logic";
 
 const rds = new RDSClient({});
 const ecs = new ECSClient({});
@@ -31,6 +31,12 @@ async function findInstance(id: string) {
     if (e instanceof DBInstanceNotFoundFault) return undefined;
     throw e;
   }
+}
+
+async function preflight() {
+  const primary = await findInstance(env("DB_ID"));
+  const r = replicaPreflight(primary);
+  return { ok: r.ok, summary: r.problems.join("; ") };
 }
 
 async function createReplica() {
@@ -157,7 +163,7 @@ async function verify(alarmName: string, taskDefinition: string, previous: strin
 }
 
 export interface StepEvent {
-  op: "requestApproval" | "notify" | "createReplica" | "replicaStatus" | "applyReadHost" | "serviceStatus" | "rollback" | "verify";
+  op: "preflight" | "requestApproval" | "notify" | "createReplica" | "replicaStatus" | "applyReadHost" | "serviceStatus" | "rollback" | "verify";
   token?: string;
   alarm?: ApprovalInput["alarm"];
   proposal?: ApprovalInput["proposal"];
@@ -182,6 +188,7 @@ export const handler = async (e: StepEvent) => {
       await publish(m.subject, m.body);
       return { sent: true };
     }
+    case "preflight": return preflight();
     case "createReplica": return createReplica();
     case "replicaStatus": return replicaStatus();
     case "applyReadHost": return applyReadHost();
